@@ -174,6 +174,7 @@ fun AuthScreen(
     var isPhoneLoading by remember { mutableStateOf(false) }
     var isServerWakingUp by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val (connectionState, retryConnectionCheck) = rememberAuthConnectionState()
 
     // Pre-warm the Render OTP server as soon as the welcome/auth experience opens
     LaunchedEffect(Unit) {
@@ -393,7 +394,9 @@ fun AuthScreen(
                             haptics.selectionTick()
                             errorMessage = null
                             isSignUpMode = !isSignUpMode
-                        }
+                        },
+                        connectionState = connectionState,
+                        onRetryConnection = retryConnectionCheck
                     )
                 }
 
@@ -436,7 +439,9 @@ fun AuthScreen(
                         },
                         onResendOtp = { requestOtp(isResend = true) },
                         onVerifyOtp = { submitOtp() },
-                        onDemoLogin = bypassDemoLogin
+                        onDemoLogin = bypassDemoLogin,
+                        connectionState = connectionState,
+                        onRetryConnection = retryConnectionCheck
                     )
                 }
             }
@@ -590,7 +595,9 @@ private fun UniversFlowSignUpStage(
     errorMessage: String?,
     onBack: () -> Unit,
     onSubmit: () -> Unit,
-    onToggleAuthMode: () -> Unit
+    onToggleAuthMode: () -> Unit,
+    connectionState: AuthConnectionState,
+    onRetryConnection: () -> Unit
 ) {
     val isDark = LocalIsTelegramDark.current
     val accent = LocalUniversAccent.current
@@ -643,7 +650,15 @@ private fun UniversFlowSignUpStage(
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Real-time Connection & OTP Service Status Banner
+            AuthConnectionStatusBanner(
+                connectionState = connectionState,
+                onRetry = onRetryConnection
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Name Field (emphasized in Sign Up, collapsible in Sign In)
             AnimatedVisibility(
@@ -822,7 +837,9 @@ private fun UniversFlowVerifyOtpStage(
     onOpenTelegramBot: () -> Unit,
     onResendOtp: () -> Unit,
     onVerifyOtp: () -> Unit,
-    onDemoLogin: () -> Unit
+    onDemoLogin: () -> Unit,
+    connectionState: AuthConnectionState,
+    onRetryConnection: () -> Unit
 ) {
     val isDark = LocalIsTelegramDark.current
     val accent = LocalUniversAccent.current
@@ -872,6 +889,14 @@ private fun UniversFlowVerifyOtpStage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Real-time Connection & OTP Service Status Banner
+            AuthConnectionStatusBanner(
+                connectionState = connectionState,
+                onRetry = onRetryConnection
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 

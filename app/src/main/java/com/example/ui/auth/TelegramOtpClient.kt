@@ -106,19 +106,27 @@ object TelegramOtpClient {
      * Sends a lightweight background GET /health ping so Render's free-tier container
      * starts spinning up before the user taps "Get OTP on Telegram Bot".
      */
-    suspend fun warmUpBackend(baseUrl: String = resolveBackendUrl()) {
+    suspend fun checkServiceReachability(baseUrl: String = resolveBackendUrl()): Boolean {
         val resolved = resolveBackendUrl(baseUrl)
-        if (!isBackendConfigured(resolved)) return
-        withContext(Dispatchers.IO) {
-            runCatching {
+        if (!isBackendConfigured(resolved)) return false
+        return withContext(Dispatchers.IO) {
+            try {
                 val request = Request.Builder()
                     .url("$resolved/health")
                     .get()
                     .header("Accept", "application/json")
                     .build()
-                httpClient.newCall(request).execute().close()
+                httpClient.newCall(request).execute().use { response ->
+                    response.isSuccessful
+                }
+            } catch (_: Throwable) {
+                false
             }
         }
+    }
+
+    suspend fun warmUpBackend(baseUrl: String = resolveBackendUrl()) {
+        checkServiceReachability(baseUrl)
     }
 
     fun buildBotDeepLink(
