@@ -112,15 +112,7 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatMessageClock
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.theme.AuroraCyan
-import com.example.ui.theme.IosIndigo
-import com.example.ui.theme.LocalIsTelegramDark
-import com.example.ui.theme.LocalUniversAccent
-import com.example.ui.theme.TelegramIncomingBubbleDark
-import com.example.ui.theme.TelegramIncomingBubbleLight
-import com.example.ui.theme.TelegramOutgoingSubtleDark
-import com.example.ui.theme.TelegramOutgoingSubtleLight
-import com.example.ui.theme.TelegramOutgoingTextLight
+import com.example.ui.theme.*
 
 val QuickReactionEmojis = Message.DEFAULT_TAPBACK_ORDER
 val IdleVoicePlaybackState = VoicePlaybackState()
@@ -145,7 +137,7 @@ fun MessageBubble(
     onToggleVoicePlayback: ((Message) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isDark = true // Chat room always uses the signature Obsidian matte palette
+    val isDark = LocalIsTelegramDark.current
     val haptics = rememberIosHaptics()
 
     val remoteAudioUrl = remember(message.audioUrl, message.text, message.type) {
@@ -168,29 +160,46 @@ fun MessageBubble(
 
     val bubbleShape = remember(isVoiceMsg, isOwnMessage, isFirstInCluster, isLastInCluster) {
         when {
-            isVoiceMsg -> RoundedCornerShape(28.dp)
-            isFirstInCluster && isLastInCluster -> RoundedCornerShape(24.dp)
+            isVoiceMsg -> RoundedCornerShape(20.dp)
+            isFirstInCluster && isLastInCluster -> {
+                if (isOwnMessage) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
+                else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 18.dp)
+            }
             isOwnMessage -> RoundedCornerShape(
-                topStart = 24.dp,
-                bottomStart = 24.dp,
-                topEnd = if (isFirstInCluster) 24.dp else 12.dp,
-                bottomEnd = if (isLastInCluster) 24.dp else 12.dp
+                topStart = 18.dp,
+                topEnd = if (isFirstInCluster) 18.dp else 12.dp,
+                bottomStart = 18.dp,
+                bottomEnd = if (isLastInCluster) 4.dp else 12.dp
             )
             else -> RoundedCornerShape(
-                topEnd = 24.dp,
-                bottomEnd = 24.dp,
-                topStart = if (isFirstInCluster) 24.dp else 12.dp,
-                bottomStart = if (isLastInCluster) 24.dp else 12.dp
+                topStart = if (isFirstInCluster) 18.dp else 12.dp,
+                topEnd = 18.dp,
+                bottomStart = if (isLastInCluster) 4.dp else 12.dp,
+                bottomEnd = 18.dp
             )
         }
     }
 
-    // Both incoming and outgoing pills share the exact sleek matte charcoal fill (#1F232C)
-    val bubbleSurfaceColor = Color(0xFF1F232C)
-    val textColor = Color(0xFFF2F4F8)
-    val subtleColor = Color(0xFF646E80)
-    val tickColor = Color(0xFF5B8DEF)
-    val accentBarColor = Color(0xFF4B8BF5)
+    val bubbleSurfaceColor = when {
+        isOwnMessage -> if (isDark) TelegramOutgoingBubbleDark else TelegramOutgoingBubbleLight
+        else -> if (isDark) TelegramIncomingBubbleDark else TelegramIncomingBubbleLight
+    }
+    val textColor = when {
+        isOwnMessage -> TelegramOutgoingTextDark
+        else -> if (isDark) TelegramIncomingTextDark else TelegramIncomingTextLight
+    }
+    val subtleColor = when {
+        isOwnMessage -> TelegramOutgoingSubtleDark
+        else -> if (isDark) TelegramIncomingSubtleDark else TelegramIncomingSubtleLight
+    }
+    val tickColor = when {
+        isOwnMessage -> Color(0xFFE0E7FF)
+        else -> if (isDark) TelegramDarkBlue else TelegramBlue
+    }
+    val accentBarColor = when {
+        isOwnMessage -> Color.White.copy(alpha = 0.90f)
+        else -> if (isDark) TelegramDarkBlue else TelegramBlue
+    }
 
     val reactionSummaries = remember(message.reactions, currentUserId) {
         message.reactionSummaries(currentUserId = currentUserId)
@@ -199,58 +208,56 @@ fun MessageBubble(
         formatMessageClock(message.createdAt)
     }
 
+    val bubbleBorderModifier = remember(isOwnMessage, isDark, bubbleShape) {
+        if (!isOwnMessage && isDark) {
+            Modifier.border(0.75.dp, Color(0xFF232A36), bubbleShape)
+        } else {
+            Modifier
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                start = 14.dp,
-                end = 14.dp,
-                top = if (isFirstInCluster) 11.dp else 4.dp,
-                bottom = if (isLastInCluster) 6.dp else 2.dp
+                start = 12.dp,
+                end = 12.dp,
+                top = if (isFirstInCluster) 8.dp else 2.dp,
+                bottom = if (isLastInCluster) 4.dp else 2.dp
             ),
         horizontalArrangement = if (isOwnMessage) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
     ) {
-        // Left 50dp Clean Circular Avatar (Incoming)
-        if (!isOwnMessage) {
+        // Group incoming avatar (compact 32.dp, WhatsApp/Telegram style)
+        if (!isOwnMessage && isGroup) {
             if (isLastInCluster) {
                 UserAvatar(
                     name = message.senderName,
                     photoUrl = message.senderPhotoUrl,
-                    size = 50.dp
+                    size = 32.dp
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             } else {
-                Spacer(modifier = Modifier.width(62.dp))
+                Spacer(modifier = Modifier.width(38.dp))
             }
         }
 
         Column(
             horizontalAlignment = if (isOwnMessage) Alignment.End else Alignment.Start,
-            modifier = Modifier.widthIn(max = 264.dp)
+            modifier = Modifier.widthIn(min = 68.dp, max = 310.dp)
         ) {
-            // Layered Box so the signature cobalt thought-trail orb peeks cleanly from behind the bubble's inner corner
             Box(
                 contentAlignment = if (isOwnMessage) Alignment.BottomEnd else Alignment.BottomStart
             ) {
-                if (isLastInCluster) {
-                    UniversThoughtTrailDots(
-                        isOwnMessage = isOwnMessage,
-                        modifier = Modifier
-                            .align(if (isOwnMessage) Alignment.BottomEnd else Alignment.BottomStart)
-                            .offset(
-                                x = if (isOwnMessage) 10.dp else (-10).dp,
-                                y = (-2).dp
-                            )
-                    )
-                }
 
                 if (isStandalonePhoto) {
-                    // Exact Double-Layer Tilted Photo Card (Same photo rotated behind foreground card)
-                    StackedUniversPhotoCard(
+                    ModernMediaPhotoCard(
                         imageBase64 = message.imageBase64,
                         remoteImageUrl = remoteImageUrl,
                         isOwnMessage = isOwnMessage,
+                        formattedClock = formattedClock,
+                        isRead = isRead,
+                        isEdited = message.isEdited,
                         onClick = {
                             haptics.lightTap()
                             if (hasLocalImage && !message.imageBase64.isNullOrBlank()) {
@@ -277,6 +284,7 @@ fun MessageBubble(
                         modifier = Modifier
                             .clip(bubbleShape)
                             .background(bubbleSurfaceColor)
+                            .then(bubbleBorderModifier)
                             .combinedClickable(
                                 onClick = {
                                     haptics.lightTap()
@@ -294,8 +302,10 @@ fun MessageBubble(
                     ) {
                         Column(
                             modifier = Modifier.padding(
-                                horizontal = if (isVoiceMsg) 14.dp else 18.dp,
-                                vertical = if (isVoiceMsg) 8.dp else 13.dp
+                                start = if (isVoiceMsg) 12.dp else 14.dp,
+                                end = if (isVoiceMsg) 12.dp else 14.dp,
+                                top = if (isVoiceMsg) 8.dp else 10.dp,
+                                bottom = 6.dp
                             )
                         ) {
                             if (!isOwnMessage && isGroup && isFirstInCluster) {
@@ -423,8 +433,6 @@ fun MessageBubble(
                                 val remoteImgRequest = remember(remoteImageUrl, imgContext) {
                                     ImageRequest.Builder(imgContext)
                                         .data(remoteImageUrl)
-                                        .memoryCacheKey(remoteImageUrl)
-                                        .diskCacheKey(remoteImageUrl)
                                         .crossfade(160)
                                         .build()
                                 }
@@ -487,49 +495,39 @@ fun MessageBubble(
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-            }
 
-            // Discreet metadata row outside underneath the bubble so pills stay clean & centered like the reference
-            if (isLastInCluster) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (isOwnMessage) Arrangement.End else Arrangement.Start,
-                    modifier = Modifier.padding(top = 3.dp, start = 8.dp, end = 8.dp)
-                ) {
-                    if (message.isEdited) {
-                        Text(
-                            text = "edited · ",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = subtleColor.copy(alpha = 0.78f)
-                        )
-                    }
-                    Text(
-                        text = formattedClock,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = subtleColor.copy(alpha = 0.78f)
-                    )
-                    if (isOwnMessage) {
-                        if (isRead) {
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.DoneAll,
-                                contentDescription = "Read",
-                                tint = tickColor,
+                            // Tucked timestamp and ticks inside bubble at bottom right
+                            Row(
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(12.dp)
-                                    .testTag("message_read_status")
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Done,
-                                contentDescription = "Sent",
-                                tint = subtleColor.copy(alpha = 0.78f),
-                                modifier = Modifier.size(12.dp)
-                            )
+                                    .align(Alignment.End)
+                                    .padding(top = 2.dp)
+                            ) {
+                                if (message.isEdited) {
+                                    Text(
+                                        text = "edited ",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = subtleColor
+                                    )
+                                }
+                                Text(
+                                    text = formattedClock,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = subtleColor
+                                )
+                                if (isOwnMessage) {
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = if (isRead) Icons.Rounded.DoneAll else Icons.Rounded.Done,
+                                        contentDescription = if (isRead) "Read" else "Sent",
+                                        tint = tickColor,
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .testTag("message_read_status")
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -554,82 +552,27 @@ fun MessageBubble(
                 )
             }
         }
-
-        // Right 50dp Clean Circular Avatar (Outgoing)
-        if (isOwnMessage) {
-            if (isLastInCluster) {
-                Spacer(modifier = Modifier.width(12.dp))
-                UserAvatar(
-                    name = message.senderName,
-                    photoUrl = message.senderPhotoUrl,
-                    size = 50.dp
-                )
-            } else {
-                Spacer(modifier = Modifier.width(62.dp))
-            }
-        }
     }
 }
 
 /**
- * Reference-exact cobalt-sapphire & deep navy thought-bubble connector dots
- * peeking from beneath the bottom-inner corner of each bubble toward its avatar.
- */
-@Composable
-internal fun UniversThoughtTrailDots(
-    isOwnMessage: Boolean,
-    primaryGlow: Color = Color(0xFF3E7CC9),
-    secondaryGlow: Color = Color(0xFF1C3157),
-    modifier: Modifier = Modifier
-) {
-    Canvas(
-        modifier = modifier.size(width = 20.dp, height = 22.dp)
-    ) {
-        val bigRadius = 6.2.dp.toPx()
-        val smallRadius = 3.2.dp.toPx()
-        val bigCenter = if (isOwnMessage) {
-            Offset(x = size.width * 0.36f, y = size.height * 0.44f)
-        } else {
-            Offset(x = size.width * 0.64f, y = size.height * 0.44f)
-        }
-        val smallCenter = if (isOwnMessage) {
-            Offset(x = size.width * 0.84f, y = size.height * 0.80f)
-        } else {
-            Offset(x = size.width * 0.16f, y = size.height * 0.80f)
-        }
-        drawCircle(
-            color = secondaryGlow,
-            radius = smallRadius,
-            center = smallCenter
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primaryGlow, Color(0xFF265390)),
-                center = bigCenter,
-                radius = bigRadius
-            ),
-            radius = bigRadius,
-            center = bigCenter
-        )
-    }
-}
-
-/**
- * Exact stacked double-photo card: renders the same photo rotated slightly behind
- * the crisp rounded foreground photo, with zero neon borders or cluttering overlays.
+ * Modern clean photo card: crisp rounded corners (16.dp), subtle border, and integrated
+ * frosted glass time/status pill at bottom-right.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StackedUniversPhotoCard(
+private fun ModernMediaPhotoCard(
     imageBase64: String?,
     remoteImageUrl: String?,
     isOwnMessage: Boolean,
+    formattedClock: String,
+    isRead: Boolean,
+    isEdited: Boolean,
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val backTilt = if (isOwnMessage) 7.5f else -7.5f
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = RoundedCornerShape(16.dp)
     val imgContext = LocalContext.current
 
     val localBitmap: ImageBitmap? = if (!imageBase64.isNullOrBlank()) {
@@ -650,8 +593,6 @@ private fun StackedUniversPhotoCard(
         remoteImageUrl?.let { url ->
             ImageRequest.Builder(imgContext)
                 .data(url)
-                .memoryCacheKey(url)
-                .diskCacheKey(url)
                 .crossfade(160)
                 .build()
         }
@@ -659,68 +600,81 @@ private fun StackedUniversPhotoCard(
 
     Box(
         modifier = Modifier
-            .padding(vertical = 6.dp, horizontal = 4.dp)
-            .size(width = 216.dp, height = 154.dp)
-            .bouncyPressScale(0.96f)
+            .padding(vertical = 2.dp)
+            .size(width = 240.dp, height = 180.dp)
+            .clip(cardShape)
+            .background(Color(0xFF131720))
+            .border(0.75.dp, Color(0xFF232A36), cardShape)
+            .combinedClickable(
+                onClick = onClick,
+                onDoubleClick = onDoubleClick,
+                onLongClick = onLongClick
+            )
+            .then(if (remoteImageUrl != null) Modifier.testTag("message_remote_image") else Modifier)
     ) {
-        // Back tilted copy of the same photo (GPU-only rotationZ + alpha)
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    rotationZ = backTilt
-                    alpha = 0.54f
-                }
-                .clip(cardShape)
-                .background(Color(0xFF1C2330))
-        ) {
-            if (localBitmap != null) {
-                Image(
-                    bitmap = localBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-            } else if (remoteImgRequest != null) {
-                AsyncImage(
-                    model = remoteImgRequest,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-            }
+        if (localBitmap != null) {
+            Image(
+                bitmap = localBitmap,
+                contentDescription = "Shared photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        } else if (remoteImgRequest != null) {
+            AsyncImage(
+                model = remoteImgRequest,
+                contentDescription = "Shared photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
         }
 
-        // Crisp foreground photo card
+        // Sleek Telegram-style frosted scrim pill for time and read status
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .clip(cardShape)
-                .background(Color(0xFF171C26))
-                .combinedClickable(
-                    onClick = onClick,
-                    onDoubleClick = onDoubleClick,
-                    onLongClick = onLongClick
-                )
-                .then(if (remoteImageUrl != null) Modifier.testTag("message_remote_image") else Modifier)
+                .align(Alignment.BottomEnd)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.52f))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-            if (localBitmap != null) {
-                Image(
-                    bitmap = localBitmap,
-                    contentDescription = "Shared photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (isEdited) {
+                    Text(
+                        text = "edited ",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = Color.White.copy(alpha = 0.85f))
+                    )
+                }
+                Text(
+                    text = formattedClock,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = Color.White.copy(alpha = 0.85f))
                 )
-            } else if (remoteImgRequest != null) {
-                AsyncImage(
-                    model = remoteImgRequest,
-                    contentDescription = "Shared photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
+                if (isOwnMessage) {
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = if (isRead) Icons.Rounded.DoneAll else Icons.Rounded.Done,
+                        contentDescription = if (isRead) "Read" else "Sent",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .testTag("message_read_status")
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+internal fun UniversThoughtTrailDots(
+    isOwnMessage: Boolean,
+    primaryGlow: Color = Color.Transparent,
+    secondaryGlow: Color = Color.Transparent,
+    modifier: Modifier = Modifier
+) {
+    // Legacy stub: no-op to eliminate amateur thought bubbles
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -62,8 +63,19 @@ class ChatRoomViewModel(
                 initialValue = UiState.Loading
             )
 
+    private val _messageLimit = MutableStateFlow(30)
+    val messageLimit: StateFlow<Int> = _messageLimit.asStateFlow()
+
+    fun loadMoreMessages(increment: Int = 30) {
+        _messageLimit.value += increment
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messagesState: StateFlow<UiState<List<Message>>> =
-        repository.observeMessages(conversationId, currentUserId)
+        _messageLimit
+            .flatMapLatest { limit ->
+                repository.observePagedMessages(conversationId, currentUserId, limit)
+            }
             .map<List<Message>, UiState<List<Message>>> { UiState.Success(it) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
@@ -458,7 +470,7 @@ class ChatRoomViewModel(
     private companion object {
         const val TAG = "ChatRoomVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
-        const val TYPING_HEARTBEAT_INTERVAL_MS = 4000L
-        const val TYPING_IDLE_CLEAR_MS = 5500L
+        const val TYPING_HEARTBEAT_INTERVAL_MS = 2500L
+        const val TYPING_IDLE_CLEAR_MS = 3000L
     }
 }

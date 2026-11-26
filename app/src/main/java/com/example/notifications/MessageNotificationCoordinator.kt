@@ -1,13 +1,17 @@
 package com.example.notifications
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.example.R
 import com.example.contacts.DeviceContactsManager
+import com.example.data.model.CallSession
 import com.example.data.model.Conversation
 import com.example.data.model.Message
 import com.example.data.model.UserProfile
 import com.example.data.model.buildDirectConversationId
+import com.example.data.repository.CallSignalingRepository
 import com.example.data.repository.MessagingRepository
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -63,6 +67,7 @@ object MessageNotificationCoordinator {
     // Tracks last processed message key per conversation so initial snapshot & updates never duplicate alerts
     private val lastSeenMessageTimestamps = ConcurrentHashMap<String, Long>()
     private val lastNotifiedEventKeys = ConcurrentHashMap<String, String>()
+    private val activeNotifiedCallIds = ConcurrentHashMap.newKeySet<String>()
     private var hasSeededInitialConversations = false
 
     private val _inAppBanners = MutableSharedFlow<InAppMessageBanner>(extraBufferCapacity = 8)
@@ -74,13 +79,30 @@ object MessageNotificationCoordinator {
     private val _pendingDeepLinkUserId = MutableStateFlow<String?>(null)
     val pendingDeepLinkUserId: StateFlow<String?> = _pendingDeepLinkUserId.asStateFlow()
 
+    private val _pendingCallAcceptId = MutableStateFlow<String?>(null)
+    val pendingCallAcceptId: StateFlow<String?> = _pendingCallAcceptId.asStateFlow()
+
+    fun emitPendingCallAccept(callId: String?) {
+        if (!callId.isNullOrBlank()) {
+            _pendingCallAcceptId.value = callId
+        }
+    }
+
+    fun consumePendingCallAccept() {
+        _pendingCallAcceptId.value = null
+    }
+
     fun setAppForegroundState(inForeground: Boolean) {
         appInForeground = inForeground
     }
 
+    fun isAppInForeground(): Boolean = appInForeground
+
     fun setActiveConversationId(conversationId: String?) {
         activeConversationId = conversationId
     }
+
+    fun getActiveConversationId(): String? = activeConversationId
 
     fun emitDeepLinkConversation(conversationId: String?) {
         if (!conversationId.isNullOrBlank()) {
@@ -152,6 +174,15 @@ object MessageNotificationCoordinator {
                         handleContactJoinedSnapshot(appContext, userId, profiles)
                     }
             }
+
+            val callRepo = CallSignalingRepository(appContext)
+            launch {
+                callRepo.observeIncomingRingingCalls(userId)
+                    .catch { err -> Log.w(TAG, "Realtime incoming call listener error", err) }
+                    .collect { ringingCalls ->
+                        handleIncomingCallsSnapshot(appContext, userId, ringingCalls)
+                    }
+            }
         }
     }
 
@@ -162,6 +193,7 @@ object MessageNotificationCoordinator {
         hasSeededInitialConversations = false
         lastSeenMessageTimestamps.clear()
         lastNotifiedEventKeys.clear()
+        activeNotifiedCallIds.clear()
     }
 
     private fun handleContactJoinedSnapshot(
@@ -225,6 +257,45 @@ object MessageNotificationCoordinator {
         }
     }
 
+    private fun handleIncomingCallsSnapshot(
+        context: Context,
+        currentUserId: String,
+        ringingCalls: List<CallSession>
+    ) {
+        val currentCallIds = ringingCalls.map { it.id }.toSet()
+
+        // Cancel notifications for any calls that stopped ringing (cancelled, answered, or timed out)
+        val endedCallIds = activeNotifiedCallIds.filter { it !in currentCallIds }
+        for (callId in endedCallIds) {
+            activeNotifiedCallIds.remove(callId)
+            NotificationHelper.cancelCallNotification(context, callId)
+            val dismissIntent = Intent(NotificationHelper.ACTION_DISMISS_INCOMING_CALL).apply {
+                putExtra(NotificationHelper.EXTRA_CALL_ID, callId)
+            }
+            context.sendBroadcast(dismissIntent)
+            LocalBroadcastManager.getInstance(context).sendBroadcast(dismissIntent)
+        }
+
+        // Alert user for newly ringing calls
+        for (call in ringingCalls) {
+            if (call.callerId == currentUserId) continue
+            if (call.callerId in blockedUserIds) continue
+            if (!notificationsEnabled) continue
+
+            if (activeNotifiedCallIds.add(call.id)) {
+                NotificationHelper.showIncomingCallNotification(
+                    context = context,
+                    callId = call.id,
+                    callerId = call.callerId,
+                    callerName = call.callerName.ifBlank { "Incoming Call" },
+                    callerPhotoUrl = call.callerPhotoUrl,
+                    isVideoCall = call.isVideoCall,
+                    conversationId = call.conversationId
+                )
+            }
+        }
+    }
+
     private fun handleConversationSnapshot(
         context: Context,
         currentUserId: String,
@@ -250,7 +321,6 @@ object MessageNotificationCoordinator {
             if (senderId.isBlank() || senderId == currentUserId) continue
             if (senderId in blockedUserIds) continue
             if (conv.isMutedBy(currentUserId)) continue
-            if (conv.unreadCountFor(currentUserId) <= 0L) continue
             if (!notificationsEnabled) continue
 
             val eventKey = "${conv.id}|$latestTs|$senderId|${conv.lastMessageText}"

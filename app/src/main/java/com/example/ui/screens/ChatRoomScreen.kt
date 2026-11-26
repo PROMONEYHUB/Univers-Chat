@@ -250,7 +250,7 @@ fun ChatRoomScreen(
                     senderIdentityKeyB64 = msg.senderIdentityKey,
                     peerPublicKeyB64 = peerE2eeKey
                 )
-                msg.copy(text = plain ?: "🔒 Encrypted message")
+                msg.copy(text = plain ?: "Encrypted message (key exchange pending)")
             }
         }
     }
@@ -338,6 +338,17 @@ fun ChatRoomScreen(
     val showJumpToBottom by remember(preparedRows.size) {
         derivedStateOf {
             preparedRows.isNotEmpty() && listState.canScrollForward && !isNearBottom
+        }
+    }
+    val shouldLoadMore by remember(preparedRows.size) {
+        derivedStateOf {
+            val firstVisible = listState.firstVisibleItemIndex
+            firstVisible <= 5 && preparedRows.size >= 30
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            viewModel.loadMoreMessages()
         }
     }
     val floatingDateLabel by remember(preparedRows) {
@@ -485,9 +496,8 @@ fun ChatRoomScreen(
     } else {
         conversation?.displayTitleFor(viewModel.currentUserId) ?: "Chat"
     }
-    val isOtherOnline = !isGroup && !isSelfChat && !isOtherBlocked && otherProfile?.isOnline == true
-
     var typingClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val isOtherOnline = !isGroup && !isSelfChat && !isOtherBlocked && otherProfile?.isCurrentlyOnline(typingClockMs) == true
     LaunchedEffect(conversation?.typingBy, viewModel.currentUserId) {
         val hasOthersTyping = conversation?.typingBy?.any { it.key != viewModel.currentUserId } == true
         typingClockMs = System.currentTimeMillis()
@@ -539,11 +549,7 @@ fun ChatRoomScreen(
             if (conversation.topic.isNotBlank()) "$base, ${conversation.topic}" else base
         }
         otherProfile != null -> {
-            when {
-                otherProfile.isOnline -> "Online"
-                otherProfile.lastSeenAt != null -> "last seen ${formatRelativeTime(otherProfile.lastSeenAt)}"
-                else -> "last seen recently"
-            }
+            otherProfile.formatLastSeenText(typingClockMs)
         }
         else -> "last seen recently"
     }
@@ -572,120 +578,49 @@ fun ChatRoomScreen(
         }
     }
 
+    val chatRoomBgColor = if (isDark) Color(0xFF0B0D12) else Color(0xFFF6F7F9)
+    val topBarSurfaceColor = if (isDark) Color(0xFF131720) else Color.White
+    val topBarBorderColor = if (isDark) Color(0xFF232A36) else Color(0xFFE5E7EB)
+    val headerTextColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+    val headerActionBg = if (isDark) Color(0xFF1A202C) else Color(0xFFF1F5F9)
+    val headerActionTint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color(0xFF04070E),
+        containerColor = chatRoomBgColor,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .drawWithCache {
-                    // Pure pitch obsidian canvas with a subtle top petrol-teal mist melting smoothly into #04070E
-                    val baseColor = Color(0xFF04070E)
-                    val topMist = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(0xFF0B2536),
-                            0.20f to Color(0xFF071522),
-                            0.38f to Color(0xFF04070E),
-                            1.0f to Color(0xFF04070E)
-                        )
-                    )
-                    val rightSoftBloom = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF14485E).copy(alpha = 0.26f),
-                            Color(0xFF0A2233).copy(alpha = 0.12f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.85f, size.height * 0.10f),
-                        radius = (size.width * 0.85f).coerceAtLeast(1f)
-                    )
-                    onDrawBehind {
-                        drawRect(color = baseColor)
-                        drawRect(brush = topMist)
-                        drawRect(brush = rightSoftBloom)
-                    }
-                }
+                .background(chatRoomBgColor)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             ) {
-                // Reference-exact Curved Frosted Petrol-Teal Top Header
-                Box(
+                // Clean elevated top app bar
+                Surface(
+                    color = topBarSurfaceColor,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .drawWithCache {
-                            val archDepth = 20.dp.toPx()
-                            val headerPath = Path().apply {
-                                moveTo(0f, 0f)
-                                lineTo(size.width, 0f)
-                                lineTo(size.width, size.height - archDepth)
-                                quadraticTo(
-                                    size.width * 0.5f,
-                                    size.height + archDepth * 0.72f,
-                                    0f,
-                                    size.height - archDepth
-                                )
-                                close()
-                            }
-                            val arcRimPath = Path().apply {
-                                moveTo(0f, size.height - archDepth)
-                                quadraticTo(
-                                    size.width * 0.5f,
-                                    size.height + archDepth * 0.72f,
-                                    size.width,
-                                    size.height - archDepth
-                                )
-                            }
-                            val baseGradient = Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF0B1420),
-                                    Color(0xFF0E293A),
-                                    Color(0xFF144B5E)
-                                ),
-                                start = Offset(0f, size.height * 0.7f),
-                                end = Offset(size.width, 0f)
-                            )
-                            val topRightPetrolGlow = Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF288FA6).copy(alpha = 0.72f),
-                                    Color(0xFF175B70).copy(alpha = 0.42f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.86f, size.height * 0.08f),
-                                radius = (size.width * 0.78f).coerceAtLeast(1f)
-                            )
-                            val bottomSoftShade = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.65f to Color(0xFF081421).copy(alpha = 0.25f),
-                                    1.0f to Color(0xFF0B1D2D).copy(alpha = 0.52f)
-                                )
-                            )
-                            val rimStroke = Stroke(width = 0.8.dp.toPx())
-                            val rimColor = Color.White.copy(alpha = 0.06f)
-                            onDrawBehind {
-                                drawPath(path = headerPath, brush = baseGradient)
-                                drawPath(path = headerPath, brush = topRightPetrolGlow)
-                                drawPath(path = headerPath, brush = bottomSoftShade)
-                                drawPath(path = arcRimPath, color = rimColor, style = rimStroke)
-                            }
-                        }
-                        .statusBarsPadding()
-                        .padding(
-                            start = if (showBackButton) 4.dp else 18.dp,
-                            end = 8.dp,
-                            top = 10.dp,
-                            bottom = 26.dp
-                        )
+                        .statusBarsPadding(),
+                    shadowElevation = if (isDark) 0.dp else 1.dp
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = if (showBackButton) 4.dp else 16.dp,
+                                    end = 8.dp,
+                                    top = 6.dp,
+                                    bottom = 6.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         if (showBackButton) {
                             IconButton(
                                 onClick = {
@@ -699,7 +634,7 @@ fun ChatRoomScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                     contentDescription = "Back to chats",
-                                    tint = Color.White.copy(alpha = 0.90f)
+                                    tint = headerTextColor
                                 )
                             }
                         }
@@ -722,19 +657,19 @@ fun ChatRoomScreen(
                             UserAvatar(
                                 name = title,
                                 photoUrl = if (isGroup || isSelfChat) null else (otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)),
-                                size = 48.dp,
+                                size = 44.dp,
                                 isGroup = isGroup,
                                 isSavedMessages = isSelfChat,
                                 showPresence = !isGroup && !isSelfChat && otherProfile != null,
                                 isOnline = isOtherOnline
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = title,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = headerTextColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -747,9 +682,9 @@ fun ChatRoomScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = when {
-                                        typingHeaderSubtitle != null -> Color(0xFF6BA6E8)
+                                        typingHeaderSubtitle != null -> Color(0xFF5B7FFF)
                                         isOtherOnline -> Color(0xFF22C55E)
-                                        else -> Color.White.copy(alpha = 0.62f)
+                                        else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
                                     },
                                     fontWeight = if (typingHeaderSubtitle != null || isOtherOnline) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 1,
@@ -760,12 +695,11 @@ fun ChatRoomScreen(
 
                         if (canCallInThread) {
                             Spacer(modifier = Modifier.width(2.dp))
-                            // Translucent Circular Video Call Button (48dp touch target)
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .bouncyPressScale(0.90f)
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .clickable {
                                         haptics.lightTap()
@@ -776,27 +710,26 @@ fun ChatRoomScreen(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .background(headerActionBg)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Videocam,
                                         contentDescription = "Video call",
-                                        tint = Color.White.copy(alpha = 0.94f),
-                                        modifier = Modifier.size(22.dp)
+                                        tint = headerActionTint,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
 
                             Spacer(modifier = Modifier.width(4.dp))
 
-                            // Translucent Circular Voice Call Button (48dp touch target)
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .bouncyPressScale(0.90f)
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .clickable {
                                         haptics.lightTap()
@@ -807,15 +740,15 @@ fun ChatRoomScreen(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .background(headerActionBg)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.AddIcCall,
                                         contentDescription = "Voice call",
-                                        tint = Color.White.copy(alpha = 0.94f),
-                                        modifier = Modifier.size(21.dp)
+                                        tint = headerActionTint,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -828,13 +761,13 @@ fun ChatRoomScreen(
                                     showOverflowMenu = true
                                 },
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .testTag("chat_overflow_menu_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
                                     contentDescription = "More options",
-                                    tint = Color.White.copy(alpha = 0.72f),
+                                    tint = headerActionTint,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -902,7 +835,12 @@ fun ChatRoomScreen(
                             }
                         }
                     }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = topBarBorderColor
+                    )
                 }
+            }
                 AnimatedVisibility(visible = showSearchBar) {
                     ChatRoomSearchBar(
                         query = inChatSearchQuery,

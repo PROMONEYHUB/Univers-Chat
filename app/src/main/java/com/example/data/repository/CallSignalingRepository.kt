@@ -99,6 +99,16 @@ class CallSignalingRepository(
         )
     }
 
+    suspend fun getCallSession(callId: String): CallSession? {
+        requireUserId()
+        return runCatching {
+            db.collection(CALLS_COLLECTION).document(callId)
+                .get()
+                .await()
+                .toObject(CallSession::class.java)
+        }.getOrNull()
+    }
+
     fun observeRemoteCandidates(callId: String, currentUserId: String): Flow<List<IceCandidateSignal>> = flow {
         val uid = requireUserId()
         val path = "$CALLS_COLLECTION/$callId/$CANDIDATES_SUBCOLLECTION"

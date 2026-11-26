@@ -89,7 +89,7 @@ fun PeopleScreen(
     val matchedPhoneContacts = remember(allPeople, currentUserId, blockedUserIds, matchedContactUserIds) {
         allPeople
             .filter { it.userId != currentUserId && it.userId !in blockedUserIds && it.userId in matchedContactUserIds }
-            .sortedWith(compareByDescending<UserProfile> { it.isOnline }.thenBy { it.displayName.lowercase() })
+            .sortedWith(compareByDescending<UserProfile> { it.isCurrentlyOnline() }.thenBy { it.displayName.lowercase() })
     }
     val connectedContacts = remember(allPeople, currentUserId, blockedUserIds, connectedUserIds, matchedContactUserIds) {
         allPeople
@@ -99,7 +99,7 @@ fun PeopleScreen(
                     it.userId in connectedUserIds &&
                     it.userId !in matchedContactUserIds
             }
-            .sortedWith(compareByDescending<UserProfile> { it.isOnline }.thenBy { it.displayName.lowercase() })
+            .sortedWith(compareByDescending<UserProfile> { it.isCurrentlyOnline() }.thenBy { it.displayName.lowercase() })
     }
     val allVisibleContacts = remember(matchedPhoneContacts, connectedContacts) {
         matchedPhoneContacts + connectedContacts
@@ -234,7 +234,7 @@ fun PeopleScreen(
                                 .sortedWith(
                                     compareByDescending<UserProfile> { it.handle.equals(normalizedQuery, ignoreCase = true) }
                                         .thenByDescending { it.handle.startsWith(normalizedQuery, ignoreCase = true) }
-                                        .thenByDescending { it.isOnline }
+                                        .thenByDescending { it.isCurrentlyOnline() }
                                         .thenBy { it.displayName.lowercase() }
                                 )
                                 .take(10)
@@ -615,16 +615,12 @@ private fun ContactListRow(
 ) {
     val haptics = rememberIosHaptics()
     val isDark = LocalIsTelegramDark.current
-    val subtitleLine = remember(profile.isOnline, profile.lastSeenAt, profile.handle, phonebookLabel, profile.displayName) {
-        val statusText = when {
-            profile.isOnline -> "online"
-            profile.lastSeenAt != null -> "last seen ${formatRelativeTime(profile.lastSeenAt)}"
-            profile.handle.isNotBlank() -> "@${profile.handle}"
-            else -> "offline"
-        }
+    val isOnline = profile.isCurrentlyOnline()
+    val subtitleLine = remember(isOnline, profile.lastSeenAt, profile.handle, phonebookLabel, profile.displayName) {
+        val statusText = profile.formatLastSeenText()
         buildString {
             append(statusText)
-            if (profile.handle.isNotBlank() && (profile.isOnline || profile.lastSeenAt != null)) {
+            if (profile.handle.isNotBlank()) {
                 append(" · @${profile.handle}")
             }
             if (!phonebookLabel.isNullOrBlank() &&
@@ -655,7 +651,7 @@ private fun ContactListRow(
                 photoUrl = profile.photoUrl,
                 size = 46.dp,
                 showPresence = true,
-                isOnline = profile.isOnline,
+                isOnline = isOnline,
                 showStoryRing = false
             )
 
@@ -673,7 +669,7 @@ private fun ContactListRow(
                 Text(
                     text = subtitleLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (profile.isOnline) TelegramGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isOnline) TelegramGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

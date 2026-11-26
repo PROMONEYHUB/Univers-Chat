@@ -260,6 +260,20 @@ class CallViewModel(
         }
     }
 
+    fun acceptIncomingCallById(callId: String) {
+        val current = _incomingCall.value
+        if (current != null && current.id == callId) {
+            acceptIncomingCall(current)
+            return
+        }
+        viewModelScope.launch {
+            val session = repository.getCallSession(callId)
+            if (session != null && !session.isTerminal) {
+                acceptIncomingCall(session)
+            }
+        }
+    }
+
     fun acceptIncomingCall(callSession: CallSession) {
         if (_callState.value.session != null) {
             _callNotice.value = "You are already on another call."

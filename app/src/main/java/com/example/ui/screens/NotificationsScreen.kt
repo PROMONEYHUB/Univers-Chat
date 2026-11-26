@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Videocam
@@ -110,6 +111,7 @@ fun NotificationsScreen(
     onToggleInAppBanners: (Boolean) -> Unit,
     onToggleShowMessagePreviews: (Boolean) -> Unit,
     onToggleVibrate: (Boolean) -> Unit,
+    onOpenHealthCheck: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
@@ -204,6 +206,18 @@ fun NotificationsScreen(
                         }
                     },
                     actions = {
+                        if (onOpenHealthCheck != null) {
+                            IconButton(
+                                onClick = onOpenHealthCheck,
+                                modifier = Modifier.testTag("action_notification_health_check")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = "Notification Health Check",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                         if (unreadConversations.isNotEmpty()) {
                             TextButton(
                                 onClick = {
@@ -406,7 +420,7 @@ fun NotificationsScreen(
                             avatarName = title,
                             avatarUrl = avatarUrl,
                             isGroup = conv.type == Conversation.TYPE_GROUP,
-                            isOnline = otherProfile?.isOnline == true,
+                            isOnline = otherProfile?.isCurrentlyOnline() == true,
                             trailingBadgeText = if (unreadCount > 99L) "99+" else unreadCount.toString(),
                             onClick = {
                                 haptics.lightTap()

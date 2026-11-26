@@ -135,12 +135,16 @@ import com.example.ui.screens.CallHostOverlay
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.NotificationHealthCheckScreen
 import com.example.ui.screens.PeopleScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TelegramDrawerContent
 import com.example.ui.screens.UserProfileDetailScreen
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.LocalIsTelegramDark
+import com.example.presence.PresenceCoordinator
+import com.example.notifications.FcmTokenManager
+import com.example.data.local.UniversDatabase
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.MainMessagingViewModel
@@ -155,6 +159,7 @@ object Routes {
     const val PEOPLE = "people"
     const val PROFILE = "profile"
     const val NOTIFICATIONS = "notifications"
+    const val NOTIFICATION_HEALTH = "notification_health"
     const val CHAT_ROOM = "chat_room/{conversationId}"
     const val USER_PROFILE = "user_profile/{userId}"
 
@@ -198,6 +203,11 @@ class MainActivity : ComponentActivity() {
         val joinedUserId = intent?.getStringExtra(NotificationHelper.EXTRA_JOINED_USER_ID)
         if (!joinedUserId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitDeepLinkUser(joinedUserId)
+        }
+        val callId = intent?.getStringExtra(NotificationHelper.EXTRA_CALL_ID)
+        val action = intent?.action
+        if (action == NotificationHelper.ACTION_ACCEPT_CALL && !callId.isNullOrBlank()) {
+            MessageNotificationCoordinator.emitPendingCallAccept(callId)
         }
     }
 }
@@ -247,8 +257,9 @@ private fun AuthenticatedShell(
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val dbId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
+                val localDb = UniversDatabase.getInstance(app)
                 MainMessagingViewModel(
-                    repository = MessagingRepository(db),
+                    repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
                     currentUserId = currentUserId,
                     callSignalingRepository = CallSignalingRepository(db),
                     localE2eePublicKey = E2eeKeyManager.getPublicIdentityKeyBase64(app, currentUserId)
@@ -308,12 +319,24 @@ private fun AuthenticatedShell(
     LaunchedEffect(currentUserId) {
         NotificationHelper.ensureChannels(context)
         MessageNotificationCoordinator.startObservingForUser(context, currentUserId)
+        if (currentUserId.isNotBlank()) {
+            FcmTokenManager.syncDeviceToken(context, currentUserId)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !hasNotificationPermission &&
             !requestedNotificationOnce
         ) {
             requestedNotificationOnce = true
             requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val pendingCallAcceptId by MessageNotificationCoordinator.pendingCallAcceptId.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingCallAcceptId) {
+        val cid = pendingCallAcceptId
+        if (!cid.isNullOrBlank()) {
+            callViewModel.acceptIncomingCallById(cid)
+            MessageNotificationCoordinator.consumePendingCallAccept()
         }
     }
 
@@ -361,17 +384,25 @@ private fun AuthenticatedShell(
         }
     }
 
-    DisposableEffect(lifecycleOwner, mainViewModel) {
+    val presenceCoordinator = remember(context, currentUserId) {
+        val app = context.applicationContext
+        val dbId = app.getString(R.string.firestore_database_id)
+        val db = FirebaseFirestore.getInstance(dbId)
+        val repo = MessagingRepository(db = db, auth = Firebase.auth, localDb = UniversDatabase.getInstance(app))
+        PresenceCoordinator(app, repo)
+    }
+
+    DisposableEffect(lifecycleOwner, presenceCoordinator) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
-                    mainViewModel.setOnlineStatus(true)
+                    presenceCoordinator.onAppForeground()
                     MessageNotificationCoordinator.setAppForegroundState(true)
                     hasNotificationPermission = NotificationHelper.hasNotificationPermission(context)
                     hasContactsPermission = DeviceContactsManager.hasContactsPermission(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    mainViewModel.setOnlineStatus(false)
+                    presenceCoordinator.onAppBackground()
                     MessageNotificationCoordinator.setAppForegroundState(false)
                 }
                 else -> Unit
@@ -380,6 +411,7 @@ private fun AuthenticatedShell(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            presenceCoordinator.unregister()
         }
     }
 
@@ -472,12 +504,15 @@ private fun AuthenticatedShell(
     }
     val performSignOut: () -> Unit = {
         callViewModel.hangUp()
+        FcmTokenManager.removeDeviceToken(context, currentUserId)
         MessageNotificationCoordinator.stopObserving()
         TelegramOtpClient.clearSavedSessionJwt(context)
-        signOut(
-            scope = coroutineScope,
-            beforeSignOut = { mainViewModel.setOnlineStatusSuspend(false) }
-        )
+        presenceCoordinator.onUserSignOut {
+            signOut(
+                scope = coroutineScope,
+                beforeSignOut = { mainViewModel.setOnlineStatusSuspend(false) }
+            )
+        }
     }
 
     val allConversations = (conversationsState as? UiState.Success)?.data.orEmpty()
@@ -718,7 +753,12 @@ private fun AuthenticatedShell(
                                             initializer {
                                                 val app = checkNotNull(this[APPLICATION_KEY])
                                                 val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                                                ChatRoomViewModel(MessagingRepository(db), selectedId, currentUserId)
+                                                val localDb = UniversDatabase.getInstance(app)
+                                                ChatRoomViewModel(
+                                                    repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
+                                                    conversationId = selectedId,
+                                                    currentUserId = currentUserId
+                                                )
                                             }
                                         }
                                     )
@@ -1117,7 +1157,29 @@ private fun AuthenticatedShell(
                                     },
                                     onToggleInAppBanners = themePrefs::updateInAppBanners,
                                     onToggleShowMessagePreviews = themePrefs::updateShowMessagePreviews,
-                                    onToggleVibrate = themePrefs::updateVibrate
+                                    onToggleVibrate = themePrefs::updateVibrate,
+                                    onOpenHealthCheck = { navController.navigate(Routes.NOTIFICATION_HEALTH) }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.NOTIFICATION_HEALTH,
+                                enterTransition = {
+                                    slideIntoContainer(
+                                        AnimatedContentTransitionScope.SlideDirection.Start,
+                                        tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing)
+                                    ) + fadeIn(tween(180, easing = UniversMotion.FluidOutEasing))
+                                },
+                                exitTransition = {
+                                    slideOutOfContainer(
+                                        AnimatedContentTransitionScope.SlideDirection.End,
+                                        tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing)
+                                    ) + fadeOut(tween(160))
+                                }
+                            ) {
+                                NotificationHealthCheckScreen(
+                                    currentUserId = currentUserId,
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
 
@@ -1231,7 +1293,12 @@ private fun AuthenticatedShell(
                                         initializer {
                                             val app = checkNotNull(this[APPLICATION_KEY])
                                             val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                                            ChatRoomViewModel(MessagingRepository(db), conversationId, currentUserId)
+                                            val localDb = UniversDatabase.getInstance(app)
+                                            ChatRoomViewModel(
+                                                repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
+                                                conversationId = conversationId,
+                                                currentUserId = currentUserId
+                                            )
                                         }
                                     }
                                 )

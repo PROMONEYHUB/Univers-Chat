@@ -383,9 +383,10 @@ fun IosMessageComposerBar(
     onSendVoiceRecord: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalIsTelegramDark.current
     val haptics = rememberIosHaptics()
-    val plusBlue = Color(0xFF5D7BE8)
-    val sendActiveColor = Color(0xFF3B74C4)
+    val plusColor = if (isDark) Color(0xFF5B7FFF) else Color(0xFF2563EB)
+    val sendActiveColor = if (isDark) Color(0xFF2563EB) else Color(0xFF2563EB)
     val hasDraftText = draftText.trim().isNotEmpty()
     val canSendText = canInteract && hasDraftText && !isSending
 
@@ -408,23 +409,26 @@ fun IosMessageComposerBar(
         floatArrayOf(0.42f, 0.72f, 0.56f, 0.94f, 0.65f, 1.0f, 0.78f, 0.48f, 0.86f, 0.62f, 0.90f, 0.50f)
     }
 
-    val dockShape = RoundedCornerShape(30.dp)
-    val dockContainerColor = Color(0xFF131720)
-    val innerFieldColor = Color(0xFF0E121A)
-    val circleButtonColor = Color(0xFF1F2430)
+    val dockShape = RoundedCornerShape(28.dp)
+    val dockContainerColor = if (isDark) Color(0xFF131720) else Color.White
+    val dockBorderColor = if (isDark) Color(0xFF232A36) else Color(0xFFE2E8F0)
+    val innerFieldColor = if (isDark) Color(0xFF1A202C) else Color(0xFFF1F5F9)
+    val circleButtonColor = if (isDark) Color(0xFF232A36) else Color(0xFFE2E8F0)
+    val inputTextColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+    val placeholderColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(dockShape)
                 .background(dockContainerColor)
-                .border(width = 0.65.dp, color = Color.White.copy(alpha = 0.05f), shape = dockShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .border(width = 0.75.dp, color = dockBorderColor, shape = dockShape)
+                .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             AnimatedContent(
                 targetState = isRecordingAudio,
@@ -552,55 +556,48 @@ fun IosMessageComposerBar(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left "+ New" action pill matching reference
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                        // Left attachment / quick panel trigger
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .bouncyPressScale(0.93f)
-                                .heightIn(min = 48.dp)
+                                .bouncyPressScale(0.92f)
+                                .size(40.dp)
                                 .clip(CircleShape)
+                                .background(circleButtonColor)
                                 .clickable(enabled = canInteract && !isSending) {
                                     haptics.lightTap()
                                     onToggleTray()
                                 }
-                                .padding(horizontal = 10.dp)
                                 .testTag("toggle_quick_tray_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = if (isTrayOpen) "Close quick panel" else "New attachment or quick reply",
-                                tint = plusBlue,
+                                contentDescription = if (isTrayOpen) "Close quick panel" else "New attachment",
+                                tint = plusColor,
                                 modifier = Modifier
-                                    .size(20.dp)
+                                    .size(22.dp)
                                     .graphicsLayer { rotationZ = trayIconRotationState.value }
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "New",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFE9EDF5)
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
 
-                        // Center recessed matte dark input pill ("Type Message..")
+                        // Center recessed input pill
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp, max = 112.dp)
-                                .clip(RoundedCornerShape(22.dp))
+                                .heightIn(min = 40.dp, max = 120.dp)
+                                .clip(RoundedCornerShape(20.dp))
                                 .background(innerFieldColor)
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .border(0.5.dp, if (isDark) Color(0xFF232A36) else Color(0xFFE2E8F0), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (draftText.isEmpty()) {
                                 Text(
-                                    text = "Type Message..",
+                                    text = "Message...",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF6B7384),
+                                    color = placeholderColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -608,11 +605,11 @@ fun IosMessageComposerBar(
                             BasicTextField(
                                 value = draftText,
                                 onValueChange = { onDraftChange(it.take(2000)) },
-                                maxLines = 4,
+                                maxLines = 5,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = Color(0xFFF2F4F8)
+                                    color = inputTextColor
                                 ),
-                                cursorBrush = SolidColor(plusBlue),
+                                cursorBrush = SolidColor(plusColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("message_composer_input")
@@ -621,69 +618,60 @@ fun IosMessageComposerBar(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Circular Matte Slate Mic Button (outlined mic icon)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .bouncyPressScale(0.90f)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(enabled = canInteract && !isSending) {
-                                    haptics.impactMedium()
-                                    onStartVoiceRecord()
+                        // Morphing Mic / Send Action Button (WhatsApp/Telegram style)
+                        AnimatedContent(
+                            targetState = canSendText,
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.85f)) togetherWith
+                                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.85f))
+                            },
+                            label = "send_mic_morph"
+                        ) { showSend ->
+                            if (showSend) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .bouncyPressScale(0.90f)
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(sendActiveColor)
+                                        .clickable(enabled = canSendText && !isSending, onClick = onSend)
+                                        .testTag("send_message_button")
+                                ) {
+                                    if (isSending) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                                            contentDescription = "Send message",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                 }
-                                .testTag("record_voice_button")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(circleButtonColor)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Mic,
-                                    contentDescription = "Record voice message",
-                                    tint = Color(0xFF8C95A6),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        // Circular Matte Slate / Subtle Cobalt Send Button (zero neon shadow)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .bouncyPressScale(0.90f)
-                                .size(48.dp)
-                                .graphicsLayer {
-                                    val s = sendScaleState.value
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .clip(CircleShape)
-                                .clickable(enabled = canSendText, onClick = onSend)
-                                .testTag("send_message_button")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(if (canSendText) sendActiveColor else circleButtonColor)
-                            ) {
-                                if (isSending) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
+                            } else {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .bouncyPressScale(0.90f)
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(circleButtonColor)
+                                        .clickable(enabled = canInteract && !isSending) {
+                                            haptics.impactMedium()
+                                            onStartVoiceRecord()
+                                        }
+                                        .testTag("record_voice_button")
+                                ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = "Send message",
-                                        tint = Color(0xFFF0F3F8),
-                                        modifier = Modifier.size(19.dp)
+                                        imageVector = Icons.Outlined.Mic,
+                                        contentDescription = "Record voice message",
+                                        tint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
                             }

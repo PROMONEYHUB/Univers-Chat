@@ -132,7 +132,7 @@ fun DirectChatInfoDialog(
                     size = 76.dp,
                     isSavedMessages = isSelfChat,
                     showPresence = !isSelfChat && otherProfile != null,
-                    isOnline = otherProfile?.isOnline == true,
+                    isOnline = otherProfile?.isCurrentlyOnline() == true,
                     showStoryRing = false
                 )
 
@@ -161,7 +161,7 @@ fun DirectChatInfoDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (otherProfile.isOnline) {
+                        if (otherProfile.isCurrentlyOnline()) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.tertiaryContainer

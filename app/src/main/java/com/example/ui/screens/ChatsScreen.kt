@@ -8,7 +8,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
@@ -149,15 +148,37 @@ fun ChatsScreen(
     val peopleMap = remember(peopleList) { peopleList.associateBy { it.userId } }
     val peopleNameMap = remember(peopleList) { peopleList.associate { it.userId to it.displayName } }
     val allConversations = (conversationsState as? UiState.Success)?.data.orEmpty()
+
     val connectedUserIds = remember(allConversations, currentUserId, blockedUserIds) {
         allConversations
             .flatMap { it.participantIds }
             .filter { it != currentUserId && it !in blockedUserIds }
             .toSet()
     }
+
     val unreadConvCount = remember(allConversations, currentUserId) {
         allConversations.count { it.unreadCountFor(currentUserId) > 0L }
     }
+
+    val tabCounts = remember(allConversations, currentUserId, unreadConvCount) {
+        mapOf(
+            ChatFilter.ALL to allConversations.size,
+            ChatFilter.DIRECT to allConversations.count { it.type == Conversation.TYPE_DIRECT },
+            ChatFilter.GROUPS to allConversations.count { it.type == Conversation.TYPE_GROUP },
+            ChatFilter.UNREAD to unreadConvCount
+        )
+    }
+
+    val activeContacts = remember(peopleList, blockedUserIds) {
+        peopleList
+            .filter { it.userId !in blockedUserIds && it.userId != currentUserId }
+            .sortedByDescending { it.isCurrentlyOnline() }
+    }
+
+    val onlineCount = remember(activeContacts) {
+        activeContacts.count { it.isCurrentlyOnline() }
+    }
+
     val hasMissedCallAlert = remember(callHistory, currentUserId) {
         callHistory.take(5).any {
             it.callerId != currentUserId && (it.status == CallSession.STATUS_MISSED || it.status == CallSession.STATUS_DECLINED)
@@ -195,211 +216,229 @@ fun ChatsScreen(
                     },
                     label = "chats_header_search_transition"
                 ) { searchMode ->
-                if (searchMode) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.82f),
+                    if (searchMode) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.85f),
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .weight(1f)
+                                    .height(46.dp)
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        haptics.lightTap()
-                                        isSearchExpanded = false
-                                        onSearchQueryChange("")
-                                    },
+                                Row(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .testTag("chats_search_close_button")
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Close search",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = "Search chats, people, messages…",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = onSearchQueryChange,
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        cursorBrush = SolidColor(accentPrimary),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("chats_search_input")
-                                    )
-                                }
-                                if (searchQuery.isNotEmpty()) {
                                     IconButton(
                                         onClick = {
                                             haptics.lightTap()
+                                            isSearchExpanded = false
                                             onSearchQueryChange("")
                                         },
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .testTag("chats_search_close_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Clear search",
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = "Close search",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                text = "Search chats, people, messages…",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = onSearchQueryChange,
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            cursorBrush = SolidColor(accentPrimary),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("chats_search_input")
+                                        )
+                                    }
+
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = {
+                                                haptics.lightTap()
+                                                onSearchQueryChange("")
+                                            },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Clear search",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onOpenDrawer != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptics.lightTap()
+                                            onOpenDrawer()
+                                        }
+                                        .testTag("drawer_menu_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    UserAvatar(
+                                        name = currentUserProfile?.displayName?.ifBlank { "Me" } ?: "Me",
+                                        photoUrl = currentUserProfile?.photoUrl,
+                                        size = 38.dp,
+                                        showPresence = true,
+                                        isOnline = currentUserProfile?.isOnline != false,
+                                        showStoryRing = false
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (conversationsState is UiState.Loading) {
+                                        CircularProgressIndicator(
+                                            color = accentPrimary,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (conversationsState is UiState.Loading) {
+                                            "Connecting…"
+                                        } else {
+                                            "Chats"
+                                        },
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Text(
+                                    text = when {
+                                        conversationsState is UiState.Loading -> "Updating conversations…"
+                                        onlineCount > 0 -> "$onlineCount online now"
+                                        unreadConvCount > 0 -> "$unreadConvCount unread messages"
+                                        else -> "All conversations up to date"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                    color = if (onlineCount > 0) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    fontWeight = if (onlineCount > 0) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (onOpenNotifications != null) {
+                                    HeaderCircleIconButton(
+                                        icon = Icons.Rounded.NotificationsNone,
+                                        contentDescription = "Notifications center",
+                                        showBadgeDot = unreadConvCount > 0 || hasMissedCallAlert,
+                                        badgeColor = MaterialTheme.colorScheme.error,
+                                        testTag = "header_notifications_button",
+                                        onClick = {
+                                            haptics.lightTap()
+                                            onOpenNotifications()
+                                        }
+                                    )
+                                } else {
+                                    currentUserProfile?.let { me ->
+                                        HeaderCircleIconButton(
+                                            icon = Icons.Rounded.BookmarkBorder,
+                                            contentDescription = "Saved Messages",
+                                            testTag = "header_saved_messages_button",
+                                            onClick = {
+                                                haptics.lightTap()
+                                                onStartDirectChat(me)
+                                            }
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onOpenDrawer != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        haptics.lightTap()
-                                        onOpenDrawer()
-                                    }
-                                    .testTag("drawer_menu_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                UserAvatar(
-                                    name = currentUserProfile?.displayName?.ifBlank { "Me" } ?: "Me",
-                                    photoUrl = currentUserProfile?.photoUrl,
-                                    size = 38.dp,
-                                    showPresence = true,
-                                    isOnline = currentUserProfile?.isOnline != false,
-                                    showStoryRing = false
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (conversationsState is UiState.Loading) {
-                                CircularProgressIndicator(
-                                    color = accentPrimary,
-                                    strokeWidth = 2.2.dp,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Text(
-                                text = if (conversationsState is UiState.Loading) {
-                                    "Connecting…"
-                                } else {
-                                    "Chats"
-                                },
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (onOpenNotifications != null) {
                                 HeaderCircleIconButton(
-                                    icon = Icons.Rounded.NotificationsNone,
-                                    contentDescription = "Notifications center",
-                                    showBadgeDot = unreadConvCount > 0 || hasMissedCallAlert,
-                                    badgeColor = MaterialTheme.colorScheme.error,
-                                    testTag = "header_notifications_button",
+                                    icon = Icons.Rounded.History,
+                                    contentDescription = "Call history",
+                                    testTag = "header_call_history_button",
                                     onClick = {
                                         haptics.lightTap()
-                                        onOpenNotifications()
+                                        showCallHistoryDialog = true
                                     }
                                 )
-                            } else {
-                                currentUserProfile?.let { me ->
-                                    HeaderCircleIconButton(
-                                        icon = Icons.Rounded.BookmarkBorder,
-                                        contentDescription = "Saved Messages",
-                                        testTag = "header_saved_messages_button",
-                                        onClick = {
-                                            haptics.lightTap()
-                                            onStartDirectChat(me)
-                                        }
-                                    )
-                                }
+
+                                HeaderCircleIconButton(
+                                    icon = Icons.Rounded.Search,
+                                    contentDescription = "Search chats",
+                                    testTag = "chats_search_toggle_button",
+                                    onClick = {
+                                        haptics.lightTap()
+                                        isSearchExpanded = true
+                                    }
+                                )
                             }
-
-                            HeaderCircleIconButton(
-                                icon = Icons.Rounded.History,
-                                contentDescription = "Call history",
-                                testTag = "header_call_history_button",
-                                onClick = {
-                                    haptics.lightTap()
-                                    showCallHistoryDialog = true
-                                }
-                            )
-
-                            HeaderCircleIconButton(
-                                icon = Icons.Rounded.Search,
-                                contentDescription = "Search chats",
-                                testTag = "chats_search_toggle_button",
-                                onClick = {
-                                    haptics.lightTap()
-                                    isSearchExpanded = true
-                                }
-                            )
                         }
                     }
                 }
-                }
 
+                // Folder Tabs
                 TelegramFolderTabsBar(
                     selectedFilter = selectedFilter,
                     unreadConvCount = unreadConvCount,
-                    onSelectFilter = onSelectFilter
+                    onSelectFilter = onSelectFilter,
+                    tabCounts = tabCounts
                 )
 
                 HorizontalDivider(
-                    thickness = 0.6.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.7f)
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.55f)
                 )
             }
         },
@@ -410,10 +449,10 @@ fun ChatsScreen(
                     openDialogInGroupMode = false
                     showNewChatDialog = true
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 containerColor = MaterialTheme.colorScheme.onBackground,
                 contentColor = MaterialTheme.colorScheme.background,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
                 modifier = Modifier
                     .bouncyPressScale(0.94f)
                     .size(56.dp)
@@ -437,7 +476,6 @@ fun ChatsScreen(
                 is UiState.Loading -> {
                     UniversChatsSkeletonLoading()
                 }
-
                 is UiState.Error -> {
                     Box(
                         modifier = Modifier
@@ -453,7 +491,6 @@ fun ChatsScreen(
                         )
                     }
                 }
-
                 is UiState.Success -> {
                     val filtered = remember(
                         conversationsState.data,
@@ -462,21 +499,31 @@ fun ChatsScreen(
                         currentUserId,
                         pendingDeleteIds.size
                     ) {
-                        conversationsState.data.filter { conv ->
-                            if (conv.id in pendingDeleteIds) return@filter false
-                            val matchesFilter = when (selectedFilter) {
-                                ChatFilter.ALL -> true
-                                ChatFilter.DIRECT -> conv.type == Conversation.TYPE_DIRECT
-                                ChatFilter.GROUPS -> conv.type == Conversation.TYPE_GROUP
-                                ChatFilter.UNREAD -> conv.unreadCountFor(currentUserId) > 0L
+                        conversationsState.data
+                            .filter { conv ->
+                                if (conv.id in pendingDeleteIds) return@filter false
+                                val matchesFilter = when (selectedFilter) {
+                                    ChatFilter.ALL -> true
+                                    ChatFilter.DIRECT -> conv.type == Conversation.TYPE_DIRECT
+                                    ChatFilter.GROUPS -> conv.type == Conversation.TYPE_GROUP
+                                    ChatFilter.UNREAD -> conv.unreadCountFor(currentUserId) > 0L
+                                }
+                                val title = conv.displayTitleFor(currentUserId)
+                                val matchesSearch = searchQuery.isBlank() ||
+                                    title.contains(searchQuery, ignoreCase = true) ||
+                                    conv.lastMessageText.contains(searchQuery, ignoreCase = true) ||
+                                    conv.topic.contains(searchQuery, ignoreCase = true)
+                                matchesFilter && matchesSearch
                             }
-                            val title = conv.displayTitleFor(currentUserId)
-                            val matchesSearch = searchQuery.isBlank() ||
-                                title.contains(searchQuery, ignoreCase = true) ||
-                                conv.lastMessageText.contains(searchQuery, ignoreCase = true) ||
-                                conv.topic.contains(searchQuery, ignoreCase = true)
-                            matchesFilter && matchesSearch
-                        }
+                            .sortedWith(
+                                compareByDescending<Conversation> { it.isPinnedBy(currentUserId) }
+                                    .thenByDescending {
+                                        it.lastMessageAt?.toDate()?.time
+                                            ?: it.updatedAt?.toDate()?.time
+                                            ?: it.createdAt?.toDate()?.time
+                                            ?: 0L
+                                    }
+                            )
                     }
 
                     val chatsListState = rememberLazyListState()
@@ -484,8 +531,28 @@ fun ChatsScreen(
                     LazyColumn(
                         state = chatsListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 100.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp)
                     ) {
+                        // "Active Now" contacts horizontal carousel when on ALL filter and not searching
+                        if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && activeContacts.isNotEmpty()) {
+                            item(key = "active_contacts_rail", contentType = "active_contacts") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    TelegramStoriesRow(
+                                        people = activeContacts,
+                                        onPersonClick = onStartDirectChat,
+                                        onNewChatClick = {
+                                            openDialogInGroupMode = false
+                                            showNewChatDialog = true
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.45f),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
 
                         if (filtered.isEmpty()) {
                             item(key = "empty_chats_card", contentType = "empty_state") {
@@ -510,6 +577,7 @@ fun ChatsScreen(
                                 val otherId = conversation.otherParticipantId(currentUserId)
                                 val otherProfile = otherId?.let { peopleMap[it] }
                                 val isPendingDelete = conversation.id in pendingDeleteIds
+
                                 val typingSummary = remember(
                                     conversation.typingBy,
                                     currentUserId,
@@ -524,6 +592,7 @@ fun ChatsScreen(
                                         nowMillis = typingClockMs
                                     )
                                 }
+
                                 Box(
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),

@@ -52,7 +52,40 @@ data class UserProfile(
     @ServerTimestamp val lastSeenAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun isCurrentlyOnline(
+        nowMillis: Long = System.currentTimeMillis(),
+        staleAfterMillis: Long = 65_000L
+    ): Boolean {
+        if (!isOnline) return false
+        val seen = lastSeenAt?.toDate()?.time ?: return false
+        return (nowMillis - seen) <= staleAfterMillis
+    }
+
+    fun formatLastSeenText(
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        if (isCurrentlyOnline(nowMillis)) return "online"
+        val seenDate = lastSeenAt?.toDate() ?: return "offline"
+        val diffMillis = nowMillis - seenDate.time
+        if (diffMillis < 60_000L) return "last seen just now"
+        val calNow = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val calSeen = java.util.Calendar.getInstance().apply { time = seenDate }
+        val timeFmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(seenDate)
+        return when {
+            calNow.get(java.util.Calendar.YEAR) == calSeen.get(java.util.Calendar.YEAR) &&
+                calNow.get(java.util.Calendar.DAY_OF_YEAR) == calSeen.get(java.util.Calendar.DAY_OF_YEAR) ->
+                "last seen today at $timeFmt"
+            calNow.get(java.util.Calendar.YEAR) == calSeen.get(java.util.Calendar.YEAR) &&
+                calNow.get(java.util.Calendar.DAY_OF_YEAR) - calSeen.get(java.util.Calendar.DAY_OF_YEAR) == 1 ->
+                "last seen yesterday at $timeFmt"
+            else -> {
+                val dateFmt = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(seenDate)
+                "last seen $dateFmt at $timeFmt"
+            }
+        }
+    }
+}
 
 @Keep
 @Immutable

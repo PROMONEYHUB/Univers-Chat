@@ -31,9 +31,17 @@ object NotificationHelper {
 
     const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
     const val EXTRA_JOINED_USER_ID = "extra_joined_user_id"
+    const val EXTRA_CALL_ID = "extra_call_id"
+    const val EXTRA_CALLER_ID = "extra_caller_id"
+    const val EXTRA_CALLER_NAME = "extra_caller_name"
+    const val EXTRA_CALLER_PHOTO = "extra_caller_photo"
+    const val EXTRA_IS_VIDEO_CALL = "extra_is_video_call"
     const val KEY_INLINE_REPLY = "key_inline_reply"
     const val ACTION_INLINE_REPLY = "com.example.notifications.ACTION_INLINE_REPLY"
     const val ACTION_MARK_READ = "com.example.notifications.ACTION_MARK_READ"
+    const val ACTION_ACCEPT_CALL = "com.example.notifications.ACTION_ACCEPT_CALL"
+    const val ACTION_DECLINE_CALL = "com.example.notifications.ACTION_DECLINE_CALL"
+    const val ACTION_DISMISS_INCOMING_CALL = "com.example.notifications.ACTION_DISMISS_INCOMING_CALL"
 
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -303,5 +311,112 @@ object NotificationHelper {
 
     fun notificationIdFor(conversationId: String): Int {
         return (conversationId.hashCode() and 0x0FFFFFFF).coerceAtLeast(1000)
+    }
+
+    fun callNotificationIdFor(callId: String): Int {
+        return ((callId.hashCode() and 0x0FFFFFFF) + 50_000).coerceAtLeast(50_000)
+    }
+
+    fun showIncomingCallNotification(
+        context: Context,
+        callId: String,
+        callerId: String,
+        callerName: String,
+        callerPhotoUrl: String?,
+        isVideoCall: Boolean,
+        conversationId: String? = null
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val notifId = callNotificationIdFor(callId)
+        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+
+        // Full Screen Intent to IncomingCallActivity
+        val fullScreenIntent = Intent(context, com.example.calls.IncomingCallActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_CALLER_ID, callerId)
+            putExtra(EXTRA_CALLER_NAME, callerName)
+            putExtra(EXTRA_CALLER_PHOTO, callerPhotoUrl)
+            putExtra(EXTRA_IS_VIDEO_CALL, isVideoCall)
+            putExtra(EXTRA_CONVERSATION_ID, conversationId)
+        }
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Notification Action: Accept
+        val acceptIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            action = ACTION_ACCEPT_CALL
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_CALLER_ID, callerId)
+            putExtra(EXTRA_CALLER_NAME, callerName)
+            putExtra(EXTRA_IS_VIDEO_CALL, isVideoCall)
+        }
+        val acceptPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId + 1,
+            acceptIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val acceptAction = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_call,
+            "Accept",
+            acceptPendingIntent
+        ).build()
+
+        // Notification Action: Decline
+        val declineIntent = Intent(context, CallNotificationActionReceiver::class.java).apply {
+            action = ACTION_DECLINE_CALL
+            putExtra(EXTRA_CALL_ID, callId)
+        }
+        val declinePendingIntent = PendingIntent.getBroadcast(
+            context,
+            notifId + 2,
+            declineIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val declineAction = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            "Decline",
+            declinePendingIntent
+        ).build()
+
+        val callTypeTitle = if (isVideoCall) "Incoming Video Call" else "Incoming Voice Call"
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_stat_univers_chat)
+            .setColor(Color.rgb(52, 199, 89))
+            .setContentTitle(callerName.ifBlank { "Incoming Call" })
+            .setContentText(callTypeTitle)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSound(ringtoneUri)
+            .setVibrate(longArrayOf(0, 1000, 800, 1000, 800))
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(fullScreenPendingIntent)
+            .setFullScreenIntent(fullScreenPendingIntent, true)
+            .addAction(declineAction)
+            .addAction(acceptAction)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
+
+    fun cancelCallNotification(context: Context, callId: String) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(callNotificationIdFor(callId))
+        }
     }
 }

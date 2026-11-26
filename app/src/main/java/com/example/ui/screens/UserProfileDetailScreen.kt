@@ -196,17 +196,16 @@ fun UserProfileDetailScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
+                val isOnline = profile.isCurrentlyOnline()
                 val presenceText = when {
                     isBlocked -> "blocked"
-                    profile.isOnline -> "online"
-                    profile.lastSeenAt != null -> "last seen ${formatRelativeTime(profile.lastSeenAt)}"
-                    else -> "last seen recently"
+                    else -> profile.formatLastSeenText()
                 }
                 Text(
                     text = presenceText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (profile.isOnline && !isBlocked) TelegramGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (profile.isOnline && !isBlocked) FontWeight.Medium else FontWeight.Normal
+                    color = if (isOnline && !isBlocked) TelegramGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (isOnline && !isBlocked) FontWeight.Medium else FontWeight.Normal
                 )
             }
 

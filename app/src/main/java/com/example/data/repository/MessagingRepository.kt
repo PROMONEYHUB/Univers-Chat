@@ -22,23 +22,34 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
+import com.example.data.local.CachedMessageEntity
+import com.example.data.local.LocalModelMappers.toDomainModel
+import com.example.data.local.LocalModelMappers.toEntity
+import com.example.data.local.UniversDatabase
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 
 class MessagingRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val localDb: UniversDatabase? = null
 ) {
     constructor(context: Context) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
-        auth = Firebase.auth
+        auth = Firebase.auth,
+        localDb = UniversDatabase.getInstance(context.applicationContext)
     )
 
     private fun requireUserId(): String {
@@ -332,10 +343,36 @@ class MessagingRepository(
         )
     }
 
-    fun observeMessages(conversationId: String, userId: String): Flow<List<Message>> = flow {
+    fun observeMessages(conversationId: String, userId: String): Flow<List<Message>> =
+        observePagedMessages(conversationId, userId, limit = 100)
+
+    fun observePagedMessages(conversationId: String, userId: String, limit: Int = 30): Flow<List<Message>> = channelFlow {
         val uid = requireUserId()
         val path = "$CONVERSATIONS_COLLECTION/$conversationId/$MESSAGES_SUBCOLLECTION"
-        emitAll(
+
+        if (localDb != null) {
+            launch(Dispatchers.IO) {
+                db.collection(CONVERSATIONS_COLLECTION)
+                    .document(conversationId)
+                    .collection(MESSAGES_SUBCOLLECTION)
+                    .whereArrayContains("participantIds", userId)
+                    .snapshots()
+                    .map { snapshot ->
+                        val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        val entities = remoteMessages.map { it.toEntity(CachedMessageEntity.SYNC_SENT) }
+                        localDb.messageDao().insertAll(entities)
+                    }
+                    .logFirestoreErrors(OperationType.LIST, path, uid)
+                    .collect()
+            }
+
+            localDb.messageDao().observePagedMessages(conversationId, limit)
+                .collect { cachedList ->
+                    val domainMessages = cachedList.map { it.toDomainModel() }
+                        .sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
+                    send(domainMessages)
+                }
+        } else {
             db.collection(CONVERSATIONS_COLLECTION)
                 .document(conversationId)
                 .collection(MESSAGES_SUBCOLLECTION)
@@ -346,7 +383,8 @@ class MessagingRepository(
                         .sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
                 }
                 .logFirestoreErrors(OperationType.LIST, path, uid)
-        )
+                .collect { send(it) }
+        }
     }
 
     suspend fun updateProfile(
@@ -418,15 +456,6 @@ class MessagingRepository(
         val uid = requireUserId()
         val docRef = db.collection(USER_PROFILES_COLLECTION).document(uid)
         try {
-            val snap = docRef.get().await()
-            val isReadyForPresenceUpdate = snap.exists() &&
-                snap.getString("userId") == uid &&
-                (snap.getString("handle")?.length ?: 0) >= 2 &&
-                snap.getBoolean("isDiscoverable") != null &&
-                snap.getTimestamp("createdAt") != null
-            if (!isReadyForPresenceUpdate) {
-                return@runCatching
-            }
             docRef.update(
                 mapOf(
                     "isOnline" to isOnline,
@@ -895,14 +924,47 @@ class MessagingRepository(
                 convUpdatePayload["unreadCounts.$peerId"] = FieldValue.increment(1L)
             }
 
+        if (localDb != null) {
+            val optimisticMsg = Message(
+                id = msgRef.id,
+                conversationId = conversation.id,
+                senderId = uid,
+                senderName = senderProfile.displayName.take(60).ifBlank { "Member" },
+                senderPhotoUrl = compactSnapshotPhoto(senderProfile.photoUrl),
+                participantIds = conversation.participantIds,
+                type = type,
+                text = text,
+                imageBase64 = imageBase64,
+                audioUrl = audioUrl,
+                audioBase64 = audioBase64,
+                audioDurationSec = audioDurationSec ?: 0,
+                isForwarded = isForwarded,
+                replyToMessageId = replyTo?.id,
+                replyToSenderName = replyTo?.senderName,
+                replyToPreview = replyTo?.text?.take(160),
+                pollQuestion = pollQuestion,
+                pollOptions = pollOptions ?: emptyList(),
+                isEdited = false,
+                isEncrypted = encryptedPayload != null,
+                createdAt = Timestamp.now(),
+                updatedAt = Timestamp.now()
+            )
+            runCatching {
+                localDb?.messageDao()?.insert(optimisticMsg.toEntity(CachedMessageEntity.SYNC_SENDING))
+            }
+        }
+
         try {
             db.runBatch { batch ->
                 batch.set(msgRef, messagePayload)
                 batch.update(convRef, convUpdatePayload)
             }.await()
+            localDb?.messageDao()?.updateSyncStatus(msgRef.id, CachedMessageEntity.SYNC_SENT)
         } catch (e: CancellationException) {
+            localDb?.messageDao()?.updateSyncStatus(msgRef.id, CachedMessageEntity.SYNC_FAILED)
             throw e
         } catch (e: Exception) {
+            localDb?.messageDao()?.updateSyncStatus(msgRef.id, CachedMessageEntity.SYNC_FAILED)
             handleFirestoreError(e, OperationType.WRITE, msgRef.path, auth)
             throw e
         }
