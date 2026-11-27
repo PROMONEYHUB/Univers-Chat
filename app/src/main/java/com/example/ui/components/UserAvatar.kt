@@ -106,8 +106,6 @@ fun UserAvatar(
         if (!photoUrl.isNullOrBlank() && !isDataUriPhoto) {
             ImageRequest.Builder(context)
                 .data(photoUrl)
-                .memoryCacheKey(photoUrl)
-                .diskCacheKey(photoUrl)
                 .crossfade(160)
                 .build()
         } else {

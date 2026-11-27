@@ -302,6 +302,43 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
+    // --- Collection 1b: private_users (Alias/Mirror for PII Isolated Data) ---
+    match /private_users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'readReceiptsEnabled', 'notificationsEnabled', 'blockedUserIds', 'phoneHash', 'contactHashes', 'fcmTokens', 'createdAt', 'updatedAt']) &&
+                       isValidPrivateUser(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidPrivateUser(incoming()) &&
+                       (
+                         (
+                           'userId' in existing() &&
+                           'email' in existing() &&
+                           'createdAt' in existing() &&
+                           incoming().userId == existing().userId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'readReceiptsEnabled', 'notificationsEnabled', 'blockedUserIds', 'phoneHash', 'contactHashes', 'fcmTokens', 'updatedAt'])
+                         ) ||
+                         (
+                           (!('userId' in existing()) || !('email' in existing()) || !('createdAt' in existing())) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'email', 'readReceiptsEnabled', 'notificationsEnabled', 'blockedUserIds', 'phoneHash', 'contactHashes', 'fcmTokens', 'createdAt', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
     // --- Collection 2: Public User Profiles (No PII) ---
     match /user_profiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId) &&

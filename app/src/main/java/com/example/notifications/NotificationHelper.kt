@@ -25,8 +25,10 @@ object NotificationHelper {
 
     const val CHANNEL_MESSAGES = "univers_chat_messages"
     const val CHANNEL_SYNC_STATUS = "univers_chat_live_sync"
-    const val CHANNEL_CALLS = "univers_chat_calls"
-    const val CHANNEL_CONTACTS = "univers_chat_contacts"
+    const val CHANNEL_CALLS = "calls"
+    const val CHANNEL_CALLS_LEGACY = "univers_chat_calls"
+    const val CHANNEL_CONTACTS = "contacts"
+    const val CHANNEL_CONTACTS_LEGACY = "univers_chat_contacts"
     const val SERVICE_NOTIFICATION_ID = 9001
 
     const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
@@ -110,6 +112,20 @@ object NotificationHelper {
             setSound(callRingtoneUri, callAudioAttributes)
         }
 
+        val callsLegacyChannel = NotificationChannel(
+            CHANNEL_CALLS_LEGACY,
+            "Voice & Video Calls (Legacy)",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Incoming voice and video call alerts"
+            enableVibration(true)
+            enableLights(true)
+            lightColor = Color.rgb(52, 199, 89)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setShowBadge(true)
+            setSound(callRingtoneUri, callAudioAttributes)
+        }
+
         val contactsChannel = NotificationChannel(
             CHANNEL_CONTACTS,
             "Contacts Joined",
@@ -124,10 +140,26 @@ object NotificationHelper {
             setSound(soundUri, audioAttributes)
         }
 
+        val contactsLegacyChannel = NotificationChannel(
+            CHANNEL_CONTACTS_LEGACY,
+            "Contacts Joined (Legacy)",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Alerts when a saved contact joins Univers Chat"
+            enableVibration(true)
+            enableLights(true)
+            lightColor = Color.rgb(99, 102, 241)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setShowBadge(true)
+            setSound(soundUri, audioAttributes)
+        }
+
         manager.createNotificationChannel(messageChannel)
         manager.createNotificationChannel(syncChannel)
         manager.createNotificationChannel(callsChannel)
+        manager.createNotificationChannel(callsLegacyChannel)
         manager.createNotificationChannel(contactsChannel)
+        manager.createNotificationChannel(contactsLegacyChannel)
     }
 
     fun buildLiveSyncNotification(context: Context): Notification {
@@ -236,7 +268,7 @@ object NotificationHelper {
             NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_LIGHTS
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.drawable.ic_stat_univers_chat)
+            .setSmallIcon(R.drawable.ic_stat_message)
             .setColor(Color.rgb(0, 122, 255))
             .setStyle(messagingStyle)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -390,7 +422,7 @@ object NotificationHelper {
         val callTypeTitle = if (isVideoCall) "Incoming Video Call" else "Incoming Voice Call"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
-            .setSmallIcon(R.drawable.ic_stat_univers_chat)
+            .setSmallIcon(R.drawable.ic_stat_message)
             .setColor(Color.rgb(52, 199, 89))
             .setContentTitle(callerName.ifBlank { "Incoming Call" })
             .setContentText(callTypeTitle)

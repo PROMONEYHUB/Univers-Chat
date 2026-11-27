@@ -1,11 +1,13 @@
 package com.example.calls
 
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
@@ -81,6 +83,7 @@ class IncomingCallActivity : ComponentActivity() {
     private var isVideoCall: Boolean = false
     private var conversationId: String? = null
 
+    private var mediaPlayer: MediaPlayer? = null
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var timeoutJob: Job? = null
@@ -132,6 +135,13 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun turnScreenOnAndShowWhenLocked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (notificationManager?.canUseFullScreenIntent() == false) {
+                Log.w(TAG, "canUseFullScreenIntent is false on Android 14+; user permission required.")
+            }
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -149,17 +159,36 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun startRingingAndVibration() {
+        // Continuous looping ringtone using MediaPlayer with fallback to Ringtone
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ringtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply {
-                audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    isLooping = true
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(applicationContext, uri)
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                isLooping = true
+                prepare()
+                start()
+            }
+            Log.d(TAG, "MediaPlayer ringtone looping started.")
+        }.onFailure { err ->
+            Log.w(TAG, "MediaPlayer ringtone failed, attempting Ringtone fallback: ${err.message}")
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ringtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply {
+                    audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        isLooping = true
+                    }
+                    play()
                 }
-                play()
             }
         }
 
@@ -183,6 +212,11 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun stopRingingAndVibration() {
+        runCatching {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+            mediaPlayer = null
+        }
         runCatching {
             ringtone?.stop()
             ringtone = null
@@ -213,7 +247,7 @@ class IncomingCallActivity : ComponentActivity() {
         signalingJob = lifecycleScope.launch {
             runCatching {
                 val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
-                db.collection("call_sessions").document(callId)
+                db.collection("calls").document(callId)
                     .addSnapshotListener { snapshot, _ ->
                         val status = snapshot?.getString("status")
                         if (status != null && status in CallSession.TERMINAL_STATUSES) {

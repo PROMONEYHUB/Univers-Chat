@@ -18,6 +18,10 @@ import kotlinx.coroutines.tasks.await
 /**
  * Manages device FCM registration tokens for high-reliability push notifications.
  * Automatically rotates and registers tokens to Firestore, and revokes on user sign-out.
+ *
+ * To ensure 100% compatibility across legacy and canonical architectures, tokens are
+ * synchronized to both the canonical `users/{userId}` document and the `private_users/{userId}`
+ * document mirror.
  */
 object FcmTokenManager {
 
@@ -42,7 +46,7 @@ object FcmTokenManager {
     }
 
     /**
-     * Synchronizes current FCM device token to Firestore private_users document.
+     * Synchronizes current FCM device token to Firestore `users` and `private_users` documents.
      */
     fun syncDeviceToken(context: Context, userId: String) {
         if (userId.isBlank()) return
@@ -53,10 +57,24 @@ object FcmTokenManager {
                     val db = FirebaseFirestore.getInstance(
                         context.applicationContext.getString(R.string.firestore_database_id)
                     )
-                    db.collection("private_users")
-                        .document(userId)
-                        .update("fcmTokens", FieldValue.arrayUnion(token))
-                        .await()
+
+                    // 1. Update canonical 'users' collection
+                    runCatching {
+                        db.collection("users")
+                            .document(userId)
+                            .update("fcmTokens", FieldValue.arrayUnion(token))
+                            .await()
+                        Log.d(TAG, "Registered FCM token to users/$userId")
+                    }
+
+                    // 2. Update 'private_users' collection mirror
+                    runCatching {
+                        db.collection("private_users")
+                            .document(userId)
+                            .update("fcmTokens", FieldValue.arrayUnion(token))
+                            .await()
+                        Log.d(TAG, "Registered FCM token to private_users/$userId")
+                    }
 
                     getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, token).apply()
                     Log.d(TAG, "Successfully registered FCM device token for user: $userId")
@@ -81,10 +99,22 @@ object FcmTokenManager {
                     val db = FirebaseFirestore.getInstance(
                         context.applicationContext.getString(R.string.firestore_database_id)
                     )
-                    db.collection("private_users")
-                        .document(userId)
-                        .update("fcmTokens", FieldValue.arrayRemove(lastToken))
-                        .await()
+
+                    // 1. Remove from 'users'
+                    runCatching {
+                        db.collection("users")
+                            .document(userId)
+                            .update("fcmTokens", FieldValue.arrayRemove(lastToken))
+                            .await()
+                    }
+
+                    // 2. Remove from 'private_users'
+                    runCatching {
+                        db.collection("private_users")
+                            .document(userId)
+                            .update("fcmTokens", FieldValue.arrayRemove(lastToken))
+                            .await()
+                    }
                 }
 
                 // Delete local instance token so next user gets fresh token
@@ -109,10 +139,23 @@ object FcmTokenManager {
                     val db = FirebaseFirestore.getInstance(
                         context.applicationContext.getString(R.string.firestore_database_id)
                     )
-                    db.collection("private_users")
-                        .document(currentUid)
-                        .update("fcmTokens", FieldValue.arrayUnion(newToken))
-                        .await()
+
+                    // 1. Update 'users'
+                    runCatching {
+                        db.collection("users")
+                            .document(currentUid)
+                            .update("fcmTokens", FieldValue.arrayUnion(newToken))
+                            .await()
+                    }
+
+                    // 2. Update 'private_users'
+                    runCatching {
+                        db.collection("private_users")
+                            .document(currentUid)
+                            .update("fcmTokens", FieldValue.arrayUnion(newToken))
+                            .await()
+                    }
+
                     Log.d(TAG, "Updated refreshed FCM token in Firestore for: $currentUid")
                 }
                 getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, newToken).apply()

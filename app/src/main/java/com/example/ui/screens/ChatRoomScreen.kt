@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -104,6 +105,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.VoiceNotePlayer
 import com.example.audio.VoiceNoteRecorder
+import com.example.audio.VoicePlaybackState
 import com.example.crypto.E2eeKeyManager
 import com.example.crypto.SignalProtocolEngine
 import com.example.data.model.CallTarget
@@ -267,10 +269,21 @@ fun ChatRoomScreen(
         }
     }
 
+    // Stabilized sender identity snapshot: only updates when displayName or photoUrl changes.
+    // Presence heartbeats (lastSeenAt and isOnline) will NEVER trigger preparedRows recomputation.
+    val stabilizedSenderIdentities = remember { mutableStateOf(emptyMap<String, Pair<String, String>>()) }
+    LaunchedEffect(peopleMap, currentUserProfile) {
+        val nextMap = mutableMapOf<String, Pair<String, String>>()
+        currentUserProfile?.let { nextMap[it.userId] = Pair(it.displayName, it.photoUrl) }
+        peopleMap.forEach { (uid, p) -> nextMap[uid] = Pair(p.displayName, p.photoUrl) }
+        if (nextMap != stabilizedSenderIdentities.value) {
+            stabilizedSenderIdentities.value = nextMap
+        }
+    }
+
     val preparedRows = remember(
         filteredMessages,
-        peopleMap,
-        currentUserProfile,
+        stabilizedSenderIdentities.value,
         conversation?.lastReadAt,
         conversation?.participantIds,
         viewModel.currentUserId
@@ -284,11 +297,10 @@ fun ChatRoomScreen(
                 !isSameCalendarDay(msg.createdAt, next.createdAt) ||
                 !areClusteredMessages(msg, next)
             val dayHeaderLabel = formatDayHeader(msg.createdAt)
-            val isOwn = msg.senderId == viewModel.currentUserId
-            val liveSenderProfile = if (isOwn) currentUserProfile else peopleMap[msg.senderId]
-            val displayMsg = if (liveSenderProfile != null) {
-                val resolvedName = liveSenderProfile.displayName.ifBlank { msg.senderName }
-                val resolvedPhoto = liveSenderProfile.photoUrl.ifBlank { msg.senderPhotoUrl }
+            val senderInfo = stabilizedSenderIdentities.value[msg.senderId]
+            val displayMsg = if (senderInfo != null) {
+                val resolvedName = senderInfo.first.ifBlank { msg.senderName }
+                val resolvedPhoto = senderInfo.second.ifBlank { msg.senderPhotoUrl }
                 if (resolvedName != msg.senderName || resolvedPhoto != msg.senderPhotoUrl) {
                     msg.copy(senderName = resolvedName, senderPhotoUrl = resolvedPhoto)
                 } else {
@@ -930,65 +942,29 @@ fun ChatRoomScreen(
                                     searchQuery = inChatSearchQuery
                                 )
                             } else {
-                                LazyColumn(
-                                    state = listState,
-                                    contentPadding = PaddingValues(vertical = 10.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    items(
-                                        items = preparedRows,
-                                        key = { row -> row.key },
-                                        contentType = { row -> row.contentType }
-                                    ) { row ->
-                                        val msg = row.originalMessage
-                                        Column(
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                                fadeOutSpec = tween(120, easing = UniversMotion.SoftInOutEasing),
-                                                placementSpec = UniversMotion.ListPlacementSpring
-                                            )
-                                        ) {
-                                            if (row.showDayHeader) {
-                                                DayDividerPill(label = row.dayHeaderLabel)
-                                            }
-
-                                            val bubblePlaybackState = if (voicePlaybackState.activeMessageId == msg.id) {
-                                                voicePlaybackState
-                                            } else {
-                                                IdleVoicePlaybackState
-                                            }
-
-                                            MessageBubble(
-                                                message = row.displayMessage,
-                                                isOwnMessage = row.isOwnMessage,
-                                                isGroup = isGroup,
-                                                currentUserId = viewModel.currentUserId,
-                                                isRead = row.isRead,
-                                                isFirstInCluster = row.isFirstInCluster,
-                                                isLastInCluster = row.isLastInCluster,
-                                                onLongPressOrTapActions = { selectedMessageForActions = msg },
-                                                onToggleReaction = { emoji -> viewModel.toggleReaction(msg, emoji) },
-                                                onInspectReactions = { reactionDetailsMessageId = msg.id },
-                                                onVotePoll = { optionIdx -> viewModel.votePoll(msg, optionIdx) },
-                                                onOpenImage = { bmp ->
-                                                    lightboxState = Triple(bmp, msg.senderName, msg.text)
-                                                },
-                                                voicePlaybackState = bubblePlaybackState,
-                                                onToggleVoicePlayback = { voiceMsg ->
-                                                    val remoteUrl = resolveVoiceAudioUrl(voiceMsg)
-                                                    val encoded = voiceMsg.audioBase64
-                                                    if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
-                                                        voicePlayer.togglePlayback(
-                                                            messageId = voiceMsg.id,
-                                                            audioUrl = remoteUrl,
-                                                            audioBase64 = encoded
-                                                        )
-                                                    }
-                                                }
+                                ChatRoomMessageList(
+                                    preparedRows = preparedRows,
+                                    listState = listState,
+                                    isGroup = isGroup,
+                                    currentUserId = viewModel.currentUserId,
+                                    voicePlaybackState = voicePlaybackState,
+                                    onSelectMessageForActions = { selectedMessageForActions = it },
+                                    onToggleReaction = { msg, emoji -> viewModel.toggleReaction(msg, emoji) },
+                                    onInspectReactions = { reactionDetailsMessageId = it },
+                                    onVotePoll = { msg, idx -> viewModel.votePoll(msg, idx) },
+                                    onOpenImage = { bmp, name, text -> lightboxState = Triple(bmp, name, text) },
+                                    onToggleVoicePlayback = { voiceMsg ->
+                                        val remoteUrl = resolveVoiceAudioUrl(voiceMsg)
+                                        val encoded = voiceMsg.audioBase64
+                                        if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
+                                            voicePlayer.togglePlayback(
+                                                messageId = voiceMsg.id,
+                                                audioUrl = remoteUrl,
+                                                audioBase64 = encoded
                                             )
                                         }
                                     }
-                                }
+                                )
                             }
                         }
                     }
@@ -1561,4 +1537,68 @@ private fun areClusteredMessages(first: Message?, second: Message?): Boolean {
     val t1 = first.createdAt?.toDate()?.time ?: return false
     val t2 = second.createdAt?.toDate()?.time ?: return false
     return abs(t2 - t1) <= 180_000L
+}
+
+@Composable
+private fun ChatRoomMessageList(
+    preparedRows: List<PreparedChatRoomRow>,
+    listState: LazyListState,
+    isGroup: Boolean,
+    currentUserId: String,
+    voicePlaybackState: VoicePlaybackState,
+    onSelectMessageForActions: (Message) -> Unit,
+    onToggleReaction: (Message, String) -> Unit,
+    onInspectReactions: (String) -> Unit,
+    onVotePoll: (Message, Int) -> Unit,
+    onOpenImage: (Bitmap, String, String) -> Unit,
+    onToggleVoicePlayback: (Message) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(vertical = 10.dp),
+        modifier = modifier.fillMaxSize()
+    ) {
+        items(
+            items = preparedRows,
+            key = { row -> row.key },
+            contentType = { row -> row.contentType }
+        ) { row ->
+            val msg = row.originalMessage
+            Column(
+                modifier = Modifier.animateItem(
+                    fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
+                    fadeOutSpec = tween(120, easing = UniversMotion.SoftInOutEasing),
+                    placementSpec = UniversMotion.ListPlacementSpring
+                )
+            ) {
+                if (row.showDayHeader) {
+                    DayDividerPill(label = row.dayHeaderLabel)
+                }
+
+                val bubblePlaybackState = if (voicePlaybackState.activeMessageId == msg.id) {
+                    voicePlaybackState
+                } else {
+                    IdleVoicePlaybackState
+                }
+
+                MessageBubble(
+                    message = row.displayMessage,
+                    isOwnMessage = row.isOwnMessage,
+                    isGroup = isGroup,
+                    currentUserId = currentUserId,
+                    isRead = row.isRead,
+                    isFirstInCluster = row.isFirstInCluster,
+                    isLastInCluster = row.isLastInCluster,
+                    onLongPressOrTapActions = { onSelectMessageForActions(msg) },
+                    onToggleReaction = { emoji -> onToggleReaction(msg, emoji) },
+                    onInspectReactions = { onInspectReactions(msg.id) },
+                    onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
+                    onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName, msg.text) },
+                    voicePlaybackState = bubblePlaybackState,
+                    onToggleVoicePlayback = onToggleVoicePlayback
+                )
+            }
+        }
+    }
 }
