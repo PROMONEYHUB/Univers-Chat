@@ -74,6 +74,7 @@ data class CallSession(
     val offerSdp: String? = null,
     val answerSdp: String? = null,
     val endedBy: String? = null,
+    val declineToken: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

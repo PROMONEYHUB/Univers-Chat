@@ -118,6 +118,31 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                     return
                 }
 
+                val messageId = data["messageId"] ?: data["message_id"]
+
+                // Real client delivery tracking: update delivered/deliveredAt in Firestore when push is received
+                if (!messageId.isNullOrBlank() && currentUserId != null) {
+                    serviceScope.launch {
+                        runCatching {
+                            val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+                            db.collection("conversations")
+                                .document(convId)
+                                .collection("messages")
+                                .document(messageId)
+                                .update(
+                                    mapOf(
+                                        "delivered" to true,
+                                        "deliveredAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                .await()
+                            Log.d(TAG, "Acknowledged real client delivery for message $messageId in $convId")
+                        }.onFailure { err ->
+                            Log.w(TAG, "Failed acknowledging delivery for $messageId: ${err.message}")
+                        }
+                    }
+                }
+
                 // If chat is actively open and focused in the foreground, suppress notification
                 if (MessageNotificationCoordinator.isAppInForeground() &&
                     MessageNotificationCoordinator.getActiveConversationId() == convId

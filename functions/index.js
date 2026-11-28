@@ -7,7 +7,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 admin.initializeApp();
 
 const DATABASE_ID = "ai-studio-android-pulsecha-e97cfd46-bc45-4fb2-80d8-677c380a25e2";
-const FUNCTION_REGION = process.env.FUNCTION_REGION || "us-central1";
+const FUNCTION_REGION = "asia-east1";
 const MAX_MULTICAST_TOKENS = 500;
 const INVALID_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
@@ -347,11 +347,13 @@ exports.notifyOnMessageCreated = onDocumentCreated(
 
     await pruneStaleTokens(staleTokensByRef);
 
-    // Mark message as delivered in Firestore
+    // Record server-side push dispatch timestamp
     await snapshot.ref.update({
-      deliveredAt: admin.firestore.FieldValue.serverTimestamp(),
-      delivered: true,
-    }).catch(() => {});
+      pushSentAt: admin.firestore.FieldValue.serverTimestamp(),
+      pushSent: true,
+    }).catch((err) => {
+      logger.warn(`Failed to update pushSent on message ${messageId}:`, err);
+    });
   }
 );
 
@@ -398,6 +400,7 @@ exports.notifyOnCallSessionCreated = onDocumentCreated(
       isVideoCall: String(Boolean(isVideoCall)),
       channelName: String(channelName || callId),
       conversationId: String(conversationId || ""),
+      declineToken: String(callData.declineToken || ""),
     };
 
     const response = await messaging.sendEachForMulticast({
@@ -489,15 +492,18 @@ exports.notifyOnCallSessionUpdated = onDocumentUpdated(
  * 5. Secure Web Decline HTTPS Endpoint:
  * Allows web service workers or push actions to securely settle an incoming call
  * to "declined" using admin privileges, avoiding unauthenticated Firestore REST failures.
+ * Requires a cryptographically random declineToken generated during call creation.
  */
 exports.declineCallWeb = onRequest(
   {
     region: FUNCTION_REGION,
-    cors: true,
+    cors: [/localhost/, /\.web\.app$/, /\.firebaseapp\.com$/, /\.run\.app$/],
   },
   async (req, res) => {
     try {
       const callId = req.query.callId || req.body?.callId;
+      const token = req.query.token || req.body?.token;
+
       if (!callId) {
         res.status(400).json({ error: "Missing callId parameter" });
         return;
@@ -513,6 +519,14 @@ exports.declineCallWeb = onRequest(
       }
 
       const callData = callSnap.data() || {};
+
+      // Authenticate request using declineToken stored in call session
+      if (!callData.declineToken || !token || token !== callData.declineToken) {
+        logger.warn(`Unauthorized attempt to decline call ${callId} with invalid or missing declineToken.`);
+        res.status(403).json({ error: "Forbidden: invalid or missing declineToken" });
+        return;
+      }
+
       if (callData.status !== "ringing") {
         res.status(200).json({ status: callData.status, message: "Call already settled" });
         return;
@@ -524,7 +538,7 @@ exports.declineCallWeb = onRequest(
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
-      logger.info(`Web decline endpoint settled call ${callId} to declined.`);
+      logger.info(`Web decline endpoint settled call ${callId} to declined with verified declineToken.`);
       res.status(200).json({ success: true, callId, status: "declined" });
     } catch (err) {
       logger.error("Failed to decline call via endpoint:", err);

@@ -142,6 +142,7 @@ class CallSignalingRepository(
         require(offerSdp.length in 10..60_000) { "Invalid WebRTC offer SDP." }
 
         val participantIds = listOf(uid, target.userId)
+        val declineToken = java.util.UUID.randomUUID().toString().replace("-", "")
         val docRef = db.collection(CALLS_COLLECTION).document(callId)
         val payload = mutableMapOf<String, Any>(
             "callerId" to uid,
@@ -154,6 +155,7 @@ class CallSignalingRepository(
             "qualityPreset" to qualityPreset.wireValue,
             "status" to CallSession.STATUS_RINGING,
             "offerSdp" to offerSdp,
+            "declineToken" to declineToken,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -179,7 +181,8 @@ class CallSignalingRepository(
                 callType = callType,
                 qualityPreset = qualityPreset.wireValue,
                 status = CallSession.STATUS_RINGING,
-                offerSdp = offerSdp
+                offerSdp = offerSdp,
+                declineToken = declineToken
             )
         } catch (e: CancellationException) {
             throw e

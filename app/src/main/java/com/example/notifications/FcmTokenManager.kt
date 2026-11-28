@@ -65,6 +65,8 @@ object FcmTokenManager {
                             .update("fcmTokens", FieldValue.arrayUnion(token))
                             .await()
                         Log.d(TAG, "Registered FCM token to users/$userId")
+                    }.onFailure { err ->
+                        Log.e(TAG, "Failed saving FCM token to users/$userId: ${err.message}", err)
                     }
 
                     // 2. Update 'private_users' collection mirror
@@ -74,56 +76,80 @@ object FcmTokenManager {
                             .update("fcmTokens", FieldValue.arrayUnion(token))
                             .await()
                         Log.d(TAG, "Registered FCM token to private_users/$userId")
+                    }.onFailure { err ->
+                        Log.e(TAG, "Failed saving FCM token to private_users/$userId: ${err.message}", err)
                     }
 
                     getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, token).apply()
                     Log.d(TAG, "Successfully registered FCM device token for user: $userId")
                 }
             }.onFailure { err ->
-                Log.w(TAG, "Failed to register FCM token for user $userId", err)
+                Log.e(TAG, "Failed to register FCM token for user $userId", err)
             }
         }
     }
 
     /**
-     * Removes the device's FCM token from Firestore on logout.
+     * Removes the device's FCM token from Firestore on logout, and deletes the local token.
+     * This is a suspend function so the caller can await its completion while the user is
+     * still authenticated, ensuring security rules are satisfied before signOut().
      */
-    fun removeDeviceToken(context: Context, userId: String) {
+    suspend fun removeDeviceToken(context: Context, userId: String) {
         if (userId.isBlank()) return
-        scope.launch {
-            runCatching {
-                val lastToken = getLastSyncedToken(context)
-                    ?: FirebaseMessaging.getInstance().token.await()
+        runCatching {
+            val lastToken = getLastSyncedToken(context)
+                ?: runCatching { FirebaseMessaging.getInstance().token.await() }.getOrNull()
 
-                if (!lastToken.isNullOrBlank()) {
-                    val db = FirebaseFirestore.getInstance(
-                        context.applicationContext.getString(R.string.firestore_database_id)
-                    )
+            if (!lastToken.isNullOrBlank()) {
+                val db = FirebaseFirestore.getInstance(
+                    context.applicationContext.getString(R.string.firestore_database_id)
+                )
 
-                    // 1. Remove from 'users'
-                    runCatching {
-                        db.collection("users")
-                            .document(userId)
-                            .update("fcmTokens", FieldValue.arrayRemove(lastToken))
-                            .await()
-                    }
-
-                    // 2. Remove from 'private_users'
-                    runCatching {
-                        db.collection("private_users")
-                            .document(userId)
-                            .update("fcmTokens", FieldValue.arrayRemove(lastToken))
-                            .await()
-                    }
+                // 1. Remove from 'users'
+                runCatching {
+                    db.collection("users")
+                        .document(userId)
+                        .update("fcmTokens", FieldValue.arrayRemove(lastToken))
+                        .await()
+                    Log.d(TAG, "Removed FCM token from users/$userId")
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed removing token from users/$userId: ${err.message}", err)
                 }
 
-                // Delete local instance token so next user gets fresh token
-                FirebaseMessaging.getInstance().deleteToken().await()
-                getPrefs(context).edit().remove(KEY_LAST_SYNCED_TOKEN).apply()
-                Log.d(TAG, "Successfully removed FCM token for user: $userId")
-            }.onFailure { err ->
-                Log.w(TAG, "Failed to unregister FCM token for user $userId", err)
+                // 2. Remove from 'private_users'
+                runCatching {
+                    db.collection("private_users")
+                        .document(userId)
+                        .update("fcmTokens", FieldValue.arrayRemove(lastToken))
+                        .await()
+                    Log.d(TAG, "Removed FCM token from private_users/$userId")
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed removing token from private_users/$userId: ${err.message}", err)
+                }
             }
+
+            // Delete local FCM registration token so next session gets a fresh token
+            runCatching {
+                FirebaseMessaging.getInstance().deleteToken().await()
+                Log.d(TAG, "Deleted local FCM registration token via FirebaseMessaging.deleteToken()")
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to delete local FCM token: ${err.message}")
+            }
+
+            getPrefs(context).edit().remove(KEY_LAST_SYNCED_TOKEN).apply()
+            Log.d(TAG, "Successfully completed FCM token removal for user: $userId")
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to unregister FCM token for user $userId", err)
+        }
+    }
+
+    /**
+     * Non-suspending fallback for background or fire-and-forget contexts.
+     */
+    fun removeDeviceTokenAsync(context: Context, userId: String) {
+        if (userId.isBlank()) return
+        scope.launch {
+            removeDeviceToken(context, userId)
         }
     }
 
@@ -146,6 +172,9 @@ object FcmTokenManager {
                             .document(currentUid)
                             .update("fcmTokens", FieldValue.arrayUnion(newToken))
                             .await()
+                        Log.d(TAG, "Updated refreshed FCM token in users/$currentUid")
+                    }.onFailure { err ->
+                        Log.e(TAG, "Failed saving refreshed token to users/$currentUid: ${err.message}", err)
                     }
 
                     // 2. Update 'private_users'
@@ -154,13 +183,16 @@ object FcmTokenManager {
                             .document(currentUid)
                             .update("fcmTokens", FieldValue.arrayUnion(newToken))
                             .await()
+                        Log.d(TAG, "Updated refreshed FCM token in private_users/$currentUid")
+                    }.onFailure { err ->
+                        Log.e(TAG, "Failed saving refreshed token to private_users/$currentUid: ${err.message}", err)
                     }
 
                     Log.d(TAG, "Updated refreshed FCM token in Firestore for: $currentUid")
                 }
                 getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, newToken).apply()
             }.onFailure { err ->
-                Log.w(TAG, "Failed to update refreshed token in Firestore", err)
+                Log.e(TAG, "Failed to update refreshed token in Firestore", err)
             }
         }
     }

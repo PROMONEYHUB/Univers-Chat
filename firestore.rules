@@ -161,6 +161,19 @@ service cloud.firestore {
                request.resource.data.reactions[request.auth.uid].size() <= 16));
     }
 
+    function isValidSelfDeliveredToPatch() {
+      return request.resource.data.deliveredTo is map &&
+             request.resource.data.deliveredTo.size() <= 50 &&
+             (
+               ((!('deliveredTo' in resource.data) || resource.data.deliveredTo == null) &&
+                request.resource.data.deliveredTo.keys().hasOnly([request.auth.uid])) ||
+               (('deliveredTo' in resource.data && resource.data.deliveredTo != null) &&
+                request.resource.data.deliveredTo.diff(resource.data.deliveredTo).affectedKeys().hasOnly([request.auth.uid]))
+             ) &&
+             (request.auth.uid in request.resource.data.deliveredTo) &&
+             isValidTimestamp(request.resource.data.deliveredTo[request.auth.uid]);
+    }
+
     function canUpdateMessage(conversationId, changed) {
       return (
         // Action 1: Sender edits text message (supports E2EE re-encryption)
@@ -183,7 +196,18 @@ service cloud.firestore {
         // Action 4: Group participant syncs participantIds on membership change
         (changed.hasOnly(['participantIds', 'updatedAt']) &&
          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-         request.resource.data.participantIds == get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds)
+         request.resource.data.participantIds == get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) ||
+        // Action 5: Participant acknowledges delivery for their OWN key in deliveredTo
+        (request.resource.data.participantIds == resource.data.participantIds &&
+         (changed.hasOnly(['deliveredTo', 'updatedAt']) ||
+          changed.hasOnly(['deliveredTo'])) &&
+         isValidSelfDeliveredToPatch()) ||
+        // Action 6: Server/admin pushSent tracking
+        (request.resource.data.participantIds == resource.data.participantIds &&
+         (changed.hasOnly(['pushSent', 'pushSentAt', 'updatedAt']) ||
+          changed.hasOnly(['pushSent', 'pushSentAt']) ||
+          changed.hasOnly(['delivered', 'deliveredAt', 'updatedAt']) ||
+          changed.hasOnly(['delivered', 'deliveredAt'])))
       );
     }
 
@@ -216,6 +240,10 @@ service cloud.firestore {
              (!('ephemeralPublicKey' in data) || data.ephemeralPublicKey == null || (data.ephemeralPublicKey is string && data.ephemeralPublicKey.size() <= 256)) &&
              (!('encryptionIv' in data) || data.encryptionIv == null || (data.encryptionIv is string && data.encryptionIv.size() <= 64)) &&
              (!('senderIdentityKey' in data) || data.senderIdentityKey == null || (data.senderIdentityKey is string && data.senderIdentityKey.size() <= 256)) &&
+             (!('pushSent' in data) || data.pushSent == null || data.pushSent is bool) &&
+             (!('pushSentAt' in data) || data.pushSentAt == null || isValidTimestamp(data.pushSentAt)) &&
+             (!('delivered' in data) || data.delivered == null || data.delivered is bool) &&
+             (!('deliveredAt' in data) || data.deliveredAt == null || isValidTimestamp(data.deliveredAt)) &&
              data.isEdited is bool &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -228,6 +256,7 @@ service cloud.firestore {
              data.calleeName is string && data.calleeName.size() >= 1 && data.calleeName.size() <= 60 &&
              (!('callerPhotoUrl' in data) || data.callerPhotoUrl == null || (data.callerPhotoUrl is string && data.callerPhotoUrl.size() <= 500)) &&
              (!('calleePhotoUrl' in data) || data.calleePhotoUrl == null || (data.calleePhotoUrl is string && data.calleePhotoUrl.size() <= 500)) &&
+             (!('declineToken' in data) || data.declineToken == null || (data.declineToken is string && data.declineToken.size() <= 64)) &&
              data.participantIds is list &&
              data.participantIds.size() == 2 &&
              data.participantIds[0] is string &&
@@ -486,7 +515,7 @@ service cloud.firestore {
                          'callerId', 'callerName', 'callerPhotoUrl',
                          'calleeId', 'calleeName', 'calleePhotoUrl',
                          'participantIds', 'conversationId', 'callType', 'qualityPreset',
-                         'status', 'offerSdp', 'answerSdp', 'endedBy',
+                         'status', 'offerSdp', 'answerSdp', 'endedBy', 'declineToken',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidCallSession(incoming()) &&

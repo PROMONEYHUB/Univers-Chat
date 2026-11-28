@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -70,9 +71,12 @@ import com.example.notifications.NotificationHelper
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.AppTheme
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val TAG = "IncomingCallActivity"
 
 class IncomingCallActivity : ComponentActivity() {
 
@@ -87,7 +91,7 @@ class IncomingCallActivity : ComponentActivity() {
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var timeoutJob: Job? = null
-    private var signalingJob: Job? = null
+    private var callSnapshotRegistration: ListenerRegistration? = null
 
     private val dismissReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -160,39 +164,43 @@ class IncomingCallActivity : ComponentActivity() {
 
     private fun startRingingAndVibration() {
         // Continuous looping ringtone using MediaPlayer with fallback to Ringtone
-        runCatching {
+        try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(applicationContext, uri)
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                isLooping = true
-                prepare()
-                start()
-            }
+            val player = MediaPlayer()
+            player.setDataSource(applicationContext, uri)
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            player.isLooping = true
+            player.prepare()
+            player.start()
+            mediaPlayer = player
             Log.d(TAG, "MediaPlayer ringtone looping started.")
-        }.onFailure { err ->
+        } catch (err: Exception) {
             Log.w(TAG, "MediaPlayer ringtone failed, attempting Ringtone fallback: ${err.message}")
-            runCatching {
+            try {
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ringtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply {
-                    audioAttributes = AudioAttributes.Builder()
+                val rt = RingtoneManager.getRingtone(applicationContext, uri)
+                if (rt != null) {
+                    rt.audioAttributes = AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        isLooping = true
+                        rt.isLooping = true
                     }
-                    play()
+                    rt.play()
+                    ringtone = rt
                 }
+            } catch (fallbackErr: Exception) {
+                Log.w(TAG, "Ringtone fallback failed: ${fallbackErr.message}")
             }
         }
 
-        runCatching {
+        try {
             vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val mgr = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 mgr?.defaultVibrator
@@ -208,23 +216,27 @@ class IncomingCallActivity : ComponentActivity() {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(pattern, 0)
             }
+        } catch (vibErr: Exception) {
+            Log.w(TAG, "Vibrator initialization failed: ${vibErr.message}")
         }
     }
 
     private fun stopRingingAndVibration() {
-        runCatching {
+        try {
             mediaPlayer?.stop()
             mediaPlayer?.release()
             mediaPlayer = null
-        }
-        runCatching {
+        } catch (_: Exception) {}
+
+        try {
             ringtone?.stop()
             ringtone = null
-        }
-        runCatching {
+        } catch (_: Exception) {}
+
+        try {
             vibrator?.cancel()
             vibrator = null
-        }
+        } catch (_: Exception) {}
     }
 
     private fun startTimeoutTimer() {
@@ -244,25 +256,28 @@ class IncomingCallActivity : ComponentActivity() {
 
     private fun observeCallSessionStatus() {
         if (callId.isBlank()) return
-        signalingJob = lifecycleScope.launch {
-            runCatching {
-                val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
-                db.collection("calls").document(callId)
-                    .addSnapshotListener { snapshot, _ ->
-                        val status = snapshot?.getString("status")
-                        if (status != null && status in CallSession.TERMINAL_STATUSES) {
-                            NotificationHelper.cancelCallNotification(applicationContext, callId)
-                            cleanupAndFinish()
-                        }
+        runCatching {
+            val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+            callSnapshotRegistration = db.collection("calls").document(callId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Error observing call status: ${error.message}")
+                        return@addSnapshotListener
                     }
-            }
+                    val status = snapshot?.getString("status")
+                    if (status != null && status in CallSession.TERMINAL_STATUSES) {
+                        NotificationHelper.cancelCallNotification(applicationContext, callId)
+                        cleanupAndFinish()
+                    }
+                }
         }
     }
 
     private fun acceptCall() {
         stopRingingAndVibration()
         timeoutJob?.cancel()
-        signalingJob?.cancel()
+        callSnapshotRegistration?.remove()
+        callSnapshotRegistration = null
         NotificationHelper.cancelCallNotification(this, callId)
 
         val mainIntent = Intent(this, MainActivity::class.java).apply {
@@ -281,7 +296,8 @@ class IncomingCallActivity : ComponentActivity() {
     private fun declineCall() {
         stopRingingAndVibration()
         timeoutJob?.cancel()
-        signalingJob?.cancel()
+        callSnapshotRegistration?.remove()
+        callSnapshotRegistration = null
         NotificationHelper.cancelCallNotification(this, callId)
 
         lifecycleScope.launch {
@@ -296,7 +312,8 @@ class IncomingCallActivity : ComponentActivity() {
     private fun cleanupAndFinish() {
         stopRingingAndVibration()
         timeoutJob?.cancel()
-        signalingJob?.cancel()
+        callSnapshotRegistration?.remove()
+        callSnapshotRegistration = null
         if (!isFinishing && !isDestroyed) {
             finish()
         }
@@ -306,7 +323,8 @@ class IncomingCallActivity : ComponentActivity() {
         super.onDestroy()
         stopRingingAndVibration()
         timeoutJob?.cancel()
-        signalingJob?.cancel()
+        callSnapshotRegistration?.remove()
+        callSnapshotRegistration = null
         runCatching { unregisterReceiver(dismissReceiver) }
         runCatching { LocalBroadcastManager.getInstance(this).unregisterReceiver(dismissReceiver) }
     }

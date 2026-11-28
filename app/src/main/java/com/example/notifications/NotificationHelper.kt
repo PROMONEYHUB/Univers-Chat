@@ -419,6 +419,13 @@ object NotificationHelper {
             declinePendingIntent
         ).build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (notificationManager?.canUseFullScreenIntent() == false) {
+                showFullScreenPermissionPrompt(context)
+            }
+        }
+
         val callTypeTitle = if (isVideoCall) "Incoming Video Call" else "Incoming Voice Call"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
@@ -438,11 +445,40 @@ object NotificationHelper {
             .addAction(declineAction)
             .addAction(acceptAction)
             .build()
+            .apply {
+                flags = flags or Notification.FLAG_INSISTENT
+            }
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
         } catch (_: SecurityException) {
             // Permission revoked concurrently
+        }
+    }
+
+    fun showFullScreenPermissionPrompt(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+            data = android.net.Uri.parse("package:${context.packageName}")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            9002,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val promptNotif = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_stat_message)
+            .setColor(Color.rgb(52, 199, 89))
+            .setContentTitle("Allow Full-Screen Call Alerts")
+            .setContentText("Tap to allow Univers Chat to ring on your lock screen")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(9002, promptNotif)
         }
     }
 

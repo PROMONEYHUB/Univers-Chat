@@ -504,13 +504,15 @@ private fun AuthenticatedShell(
     }
     val performSignOut: () -> Unit = {
         callViewModel.hangUp()
-        FcmTokenManager.removeDeviceToken(context, currentUserId)
         MessageNotificationCoordinator.stopObserving()
         TelegramOtpClient.clearSavedSessionJwt(context)
         presenceCoordinator.onUserSignOut {
             signOut(
                 scope = coroutineScope,
-                beforeSignOut = { mainViewModel.setOnlineStatusSuspend(false) }
+                beforeSignOut = {
+                    mainViewModel.setOnlineStatusSuspend(false)
+                    FcmTokenManager.removeDeviceToken(context, currentUserId)
+                }
             )
         }
     }

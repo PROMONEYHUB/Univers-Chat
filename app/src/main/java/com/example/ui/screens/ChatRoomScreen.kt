@@ -269,21 +269,24 @@ fun ChatRoomScreen(
         }
     }
 
-    // Stabilized sender identity snapshot: only updates when displayName or photoUrl changes.
+    // Stabilized sender identity snapshot: synchronous on frame 1 (no empty flash),
+    // and only updates when displayName or photoUrl changes.
     // Presence heartbeats (lastSeenAt and isOnline) will NEVER trigger preparedRows recomputation.
-    val stabilizedSenderIdentities = remember { mutableStateOf(emptyMap<String, Pair<String, String>>()) }
-    LaunchedEffect(peopleMap, currentUserProfile) {
+    val stabilizedSenderIdentities = remember(
+        currentUserProfile?.userId,
+        currentUserProfile?.displayName,
+        currentUserProfile?.photoUrl,
+        allPeople.map { Triple(it.userId, it.displayName, it.photoUrl) }
+    ) {
         val nextMap = mutableMapOf<String, Pair<String, String>>()
         currentUserProfile?.let { nextMap[it.userId] = Pair(it.displayName, it.photoUrl) }
-        peopleMap.forEach { (uid, p) -> nextMap[uid] = Pair(p.displayName, p.photoUrl) }
-        if (nextMap != stabilizedSenderIdentities.value) {
-            stabilizedSenderIdentities.value = nextMap
-        }
+        allPeople.forEach { p -> nextMap[p.userId] = Pair(p.displayName, p.photoUrl) }
+        nextMap
     }
 
     val preparedRows = remember(
         filteredMessages,
-        stabilizedSenderIdentities.value,
+        stabilizedSenderIdentities,
         conversation?.lastReadAt,
         conversation?.participantIds,
         viewModel.currentUserId
@@ -297,7 +300,8 @@ fun ChatRoomScreen(
                 !isSameCalendarDay(msg.createdAt, next.createdAt) ||
                 !areClusteredMessages(msg, next)
             val dayHeaderLabel = formatDayHeader(msg.createdAt)
-            val senderInfo = stabilizedSenderIdentities.value[msg.senderId]
+            val isOwn = msg.senderId == viewModel.currentUserId
+            val senderInfo = stabilizedSenderIdentities[msg.senderId]
             val displayMsg = if (senderInfo != null) {
                 val resolvedName = senderInfo.first.ifBlank { msg.senderName }
                 val resolvedPhoto = senderInfo.second.ifBlank { msg.senderPhotoUrl }

@@ -2,7 +2,7 @@
 // Web Push & Firebase Cloud Messaging Background Service Worker for Univers Chat
 
 const PROJECT_ID = "gen-lang-client-0069436027";
-const FUNCTION_REGION = "us-central1";
+const FUNCTION_REGION = "asia-east1";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -102,8 +102,9 @@ self.addEventListener("notificationclick", (event) => {
           });
         }
 
-        // 2. Execute secure HTTPS Cloud Function endpoint (avoids unauthenticated Firestore REST failures)
-        const endpointUrl = `https://${FUNCTION_REGION}-${PROJECT_ID}.cloudfunctions.net/declineCallWeb?callId=${encodeURIComponent(callId)}`;
+        // 2. Execute secure HTTPS Cloud Function endpoint with declineToken verification
+        const token = data.declineToken || "";
+        const endpointUrl = `https://${FUNCTION_REGION}-${PROJECT_ID}.cloudfunctions.net/declineCallWeb?callId=${encodeURIComponent(callId)}&token=${encodeURIComponent(token)}`;
         try {
           await fetch(endpointUrl, {
             method: "POST",

@@ -170,7 +170,7 @@ fun signOut(
         withContext(NonCancellable) {
             if (beforeSignOut != null) {
                 runCatching {
-                    withTimeoutOrNull(2500L) {
+                    withTimeoutOrNull(5000L) {
                         beforeSignOut()
                     }
                 }
