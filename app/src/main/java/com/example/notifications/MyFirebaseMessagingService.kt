@@ -40,6 +40,11 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         Log.i(TAG, "New FCM registration token received: $token")
 
+        if (FcmTokenManager.isSigningOut()) {
+            Log.d(TAG, "Ignoring refreshed token because user is currently signing out.")
+            return
+        }
+
         // 1. Persist in SharedPreferences via FcmTokenManager
         FcmTokenManager.onTokenRefreshed(applicationContext, token)
 
@@ -120,7 +125,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
 
                 val messageId = data["messageId"] ?: data["message_id"]
 
-                // Real client delivery tracking: update delivered/deliveredAt in Firestore when push is received
+                // Real client delivery tracking: update deliveredTo map in Firestore
                 if (!messageId.isNullOrBlank() && currentUserId != null) {
                     serviceScope.launch {
                         runCatching {
@@ -129,14 +134,9 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                                 .document(convId)
                                 .collection("messages")
                                 .document(messageId)
-                                .update(
-                                    mapOf(
-                                        "delivered" to true,
-                                        "deliveredAt" to FieldValue.serverTimestamp()
-                                    )
-                                )
+                                .update("deliveredTo.$currentUserId", FieldValue.serverTimestamp())
                                 .await()
-                            Log.d(TAG, "Acknowledged real client delivery for message $messageId in $convId")
+                            Log.d(TAG, "Acknowledged deliveredTo.$currentUserId for message $messageId in $convId")
                         }.onFailure { err ->
                             Log.w(TAG, "Failed acknowledging delivery for $messageId: ${err.message}")
                         }
@@ -151,26 +151,8 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                     return
                 }
 
-                // Check whether this conversation is muted by the current user
-                if (currentUserId != null) {
-                    serviceScope.launch {
-                        val isMuted = runCatching {
-                            val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
-                            val snap = db.collection("conversations").document(convId).get().await()
-                            val mutedBy = snap.get("mutedBy") as? Map<*, *>
-                            mutedBy?.get(currentUserId) == true
-                        }.getOrDefault(false)
-
-                        if (isMuted) {
-                            Log.d(TAG, "Conversation $convId is muted by current user $currentUserId; suppressing alert.")
-                            return@launch
-                        }
-
-                        displayMessageNotification(convId, data)
-                    }
-                } else {
-                    displayMessageNotification(convId, data)
-                }
+                // Server already filtered muted users; show notification immediately without extra Firestore read
+                displayMessageNotification(convId, data)
             }
 
             "contact_joined" -> {

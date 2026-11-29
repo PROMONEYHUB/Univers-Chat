@@ -87,9 +87,6 @@ class IncomingCallActivity : ComponentActivity() {
     private var isVideoCall: Boolean = false
     private var conversationId: String? = null
 
-    private var mediaPlayer: MediaPlayer? = null
-    private var ringtone: Ringtone? = null
-    private var vibrator: Vibrator? = null
     private var timeoutJob: Job? = null
     private var callSnapshotRegistration: ListenerRegistration? = null
 
@@ -121,7 +118,6 @@ class IncomingCallActivity : ComponentActivity() {
         }
         LocalBroadcastManager.getInstance(this).registerReceiver(dismissReceiver, filter)
 
-        startRingingAndVibration()
         startTimeoutTimer()
         observeCallSessionStatus()
 
@@ -162,83 +158,6 @@ class IncomingCallActivity : ComponentActivity() {
         }
     }
 
-    private fun startRingingAndVibration() {
-        // Continuous looping ringtone using MediaPlayer with fallback to Ringtone
-        try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            val player = MediaPlayer()
-            player.setDataSource(applicationContext, uri)
-            player.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
-            player.isLooping = true
-            player.prepare()
-            player.start()
-            mediaPlayer = player
-            Log.d(TAG, "MediaPlayer ringtone looping started.")
-        } catch (err: Exception) {
-            Log.w(TAG, "MediaPlayer ringtone failed, attempting Ringtone fallback: ${err.message}")
-            try {
-                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                val rt = RingtoneManager.getRingtone(applicationContext, uri)
-                if (rt != null) {
-                    rt.audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        rt.isLooping = true
-                    }
-                    rt.play()
-                    ringtone = rt
-                }
-            } catch (fallbackErr: Exception) {
-                Log.w(TAG, "Ringtone fallback failed: ${fallbackErr.message}")
-            }
-        }
-
-        try {
-            vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val mgr = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                mgr?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-
-            val pattern = longArrayOf(0, 1000, 800, 1000, 800)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator?.vibrate(pattern, 0)
-            }
-        } catch (vibErr: Exception) {
-            Log.w(TAG, "Vibrator initialization failed: ${vibErr.message}")
-        }
-    }
-
-    private fun stopRingingAndVibration() {
-        try {
-            mediaPlayer?.stop()
-            mediaPlayer?.release()
-            mediaPlayer = null
-        } catch (_: Exception) {}
-
-        try {
-            ringtone?.stop()
-            ringtone = null
-        } catch (_: Exception) {}
-
-        try {
-            vibrator?.cancel()
-            vibrator = null
-        } catch (_: Exception) {}
-    }
-
     private fun startTimeoutTimer() {
         timeoutJob = lifecycleScope.launch {
             // 30 seconds ringing timeout
@@ -274,7 +193,7 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun acceptCall() {
-        stopRingingAndVibration()
+        IncomingCallRingtoneService.stop(this)
         timeoutJob?.cancel()
         callSnapshotRegistration?.remove()
         callSnapshotRegistration = null
@@ -294,7 +213,7 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun declineCall() {
-        stopRingingAndVibration()
+        IncomingCallRingtoneService.stop(this)
         timeoutJob?.cancel()
         callSnapshotRegistration?.remove()
         callSnapshotRegistration = null
@@ -310,7 +229,7 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun cleanupAndFinish() {
-        stopRingingAndVibration()
+        IncomingCallRingtoneService.stop(this)
         timeoutJob?.cancel()
         callSnapshotRegistration?.remove()
         callSnapshotRegistration = null
@@ -321,7 +240,7 @@ class IncomingCallActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopRingingAndVibration()
+        IncomingCallRingtoneService.stop(this)
         timeoutJob?.cancel()
         callSnapshotRegistration?.remove()
         callSnapshotRegistration = null
@@ -407,7 +326,7 @@ fun IncomingCallContent(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = if (isVideoCall) "Univers Video Call…" else "Univers Voice Call…",
+                text = if (isVideoCall) "Incoming Video Call..." else "Incoming Voice Call...",
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color(0xFF94A3B8)
             )

@@ -125,6 +125,7 @@ fun MessageBubble(
     isGroup: Boolean,
     currentUserId: String,
     isRead: Boolean = false,
+    isDelivered: Boolean = false,
     isFirstInCluster: Boolean = true,
     isLastInCluster: Boolean = true,
     onLongPressOrTapActions: () -> Unit,
@@ -257,6 +258,7 @@ fun MessageBubble(
                         isOwnMessage = isOwnMessage,
                         formattedClock = formattedClock,
                         isRead = isRead,
+                        isDelivered = isDelivered,
                         isEdited = message.isEdited,
                         onClick = {
                             haptics.lightTap()
@@ -518,10 +520,27 @@ fun MessageBubble(
                                 )
                                 if (isOwnMessage) {
                                     Spacer(modifier = Modifier.width(3.dp))
+                                    val (tickIcon, tickTint, tickDesc) = when {
+                                        isRead -> Triple(
+                                            Icons.Rounded.DoneAll,
+                                            if (isDark) Color(0xFF38BDF8) else Color(0xFF2563EB),
+                                            "Read"
+                                        )
+                                        isDelivered -> Triple(
+                                            Icons.Rounded.DoneAll,
+                                            subtleColor,
+                                            "Delivered"
+                                        )
+                                        else -> Triple(
+                                            Icons.Rounded.Done,
+                                            subtleColor,
+                                            "Sent"
+                                        )
+                                    }
                                     Icon(
-                                        imageVector = if (isRead) Icons.Rounded.DoneAll else Icons.Rounded.Done,
-                                        contentDescription = if (isRead) "Read" else "Sent",
-                                        tint = tickColor,
+                                        imageVector = tickIcon,
+                                        contentDescription = tickDesc,
+                                        tint = tickTint,
                                         modifier = Modifier
                                             .size(13.dp)
                                             .testTag("message_read_status")
@@ -567,6 +586,7 @@ private fun ModernMediaPhotoCard(
     isOwnMessage: Boolean,
     formattedClock: String,
     isRead: Boolean,
+    isDelivered: Boolean = false,
     isEdited: Boolean,
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
@@ -653,10 +673,15 @@ private fun ModernMediaPhotoCard(
                 )
                 if (isOwnMessage) {
                     Spacer(modifier = Modifier.width(3.dp))
+                    val (photoTickIcon, photoTickTint, photoTickDesc) = when {
+                        isRead -> Triple(Icons.Rounded.DoneAll, Color(0xFF38BDF8), "Read")
+                        isDelivered -> Triple(Icons.Rounded.DoneAll, Color.White.copy(alpha = 0.70f), "Delivered")
+                        else -> Triple(Icons.Rounded.Done, Color.White.copy(alpha = 0.70f), "Sent")
+                    }
                     Icon(
-                        imageVector = if (isRead) Icons.Rounded.DoneAll else Icons.Rounded.Done,
-                        contentDescription = if (isRead) "Read" else "Sent",
-                        tint = Color.White,
+                        imageVector = photoTickIcon,
+                        contentDescription = photoTickDesc,
+                        tint = photoTickTint,
                         modifier = Modifier
                             .size(12.dp)
                             .testTag("message_read_status")

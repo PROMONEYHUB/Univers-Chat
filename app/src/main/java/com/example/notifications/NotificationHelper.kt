@@ -349,18 +349,16 @@ object NotificationHelper {
         return ((callId.hashCode() and 0x0FFFFFFF) + 50_000).coerceAtLeast(50_000)
     }
 
-    fun showIncomingCallNotification(
+    fun buildIncomingCallNotification(
         context: Context,
         callId: String,
-        callerId: String,
-        callerName: String,
-        callerPhotoUrl: String?,
-        isVideoCall: Boolean,
+        callerId: String = "",
+        callerName: String = "",
+        callerPhotoUrl: String? = null,
+        isVideoCall: Boolean = false,
         conversationId: String? = null
-    ) {
-        if (!hasNotificationPermission(context)) return
+    ): Notification {
         ensureChannels(context)
-
         val notifId = callNotificationIdFor(callId)
         val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 
@@ -419,16 +417,9 @@ object NotificationHelper {
             declinePendingIntent
         ).build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            if (notificationManager?.canUseFullScreenIntent() == false) {
-                showFullScreenPermissionPrompt(context)
-            }
-        }
-
         val callTypeTitle = if (isVideoCall) "Incoming Video Call" else "Incoming Voice Call"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        return NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_message)
             .setColor(Color.rgb(52, 199, 89))
             .setContentTitle(callerName.ifBlank { "Incoming Call" })
@@ -439,21 +430,58 @@ object NotificationHelper {
             .setVibrate(longArrayOf(0, 1000, 800, 1000, 800))
             .setOngoing(true)
             .setAutoCancel(false)
+            .setTimeoutAfter(30_000L)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(fullScreenPendingIntent)
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .addAction(declineAction)
             .addAction(acceptAction)
             .build()
-            .apply {
-                flags = flags or Notification.FLAG_INSISTENT
+    }
+
+    fun showIncomingCallNotification(
+        context: Context,
+        callId: String,
+        callerId: String,
+        callerName: String,
+        callerPhotoUrl: String?,
+        isVideoCall: Boolean,
+        conversationId: String? = null
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (notificationManager?.canUseFullScreenIntent() == false) {
+                showFullScreenPermissionPrompt(context)
             }
+        }
+
+        val notifId = callNotificationIdFor(callId)
+        val notification = buildIncomingCallNotification(
+            context = context,
+            callId = callId,
+            callerId = callerId,
+            callerName = callerName,
+            callerPhotoUrl = callerPhotoUrl,
+            isVideoCall = isVideoCall,
+            conversationId = conversationId
+        )
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
         } catch (_: SecurityException) {
             // Permission revoked concurrently
         }
+
+        // Start looping ringtone foreground service (phoneCall type)
+        com.example.calls.IncomingCallRingtoneService.start(
+            context = context,
+            callId = callId,
+            callerName = callerName,
+            isVideoCall = isVideoCall
+        )
     }
 
     fun showFullScreenPermissionPrompt(context: Context) {
@@ -486,5 +514,6 @@ object NotificationHelper {
         runCatching {
             NotificationManagerCompat.from(context).cancel(callNotificationIdFor(callId))
         }
+        com.example.calls.IncomingCallRingtoneService.stop(context)
     }
 }

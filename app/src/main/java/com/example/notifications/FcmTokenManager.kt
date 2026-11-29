@@ -31,6 +31,15 @@ object FcmTokenManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    private var isSigningOut: Boolean = false
+
+    fun isSigningOut(): Boolean = isSigningOut
+
+    fun setSigningOut(signingOut: Boolean) {
+        isSigningOut = signingOut
+    }
+
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
@@ -50,10 +59,12 @@ object FcmTokenManager {
      */
     fun syncDeviceToken(context: Context, userId: String) {
         if (userId.isBlank()) return
+        isSigningOut = false
         scope.launch {
             runCatching {
+                if (isSigningOut) return@launch
                 val token = FirebaseMessaging.getInstance().token.await()
-                if (token.isNotBlank()) {
+                if (token.isNotBlank() && !isSigningOut) {
                     val db = FirebaseFirestore.getInstance(
                         context.applicationContext.getString(R.string.firestore_database_id)
                     )
@@ -90,12 +101,13 @@ object FcmTokenManager {
     }
 
     /**
-     * Removes the device's FCM token from Firestore on logout, and deletes the local token.
-     * This is a suspend function so the caller can await its completion while the user is
-     * still authenticated, ensuring security rules are satisfied before signOut().
+     * Removes the device's FCM token from Firestore on logout.
+     * Uses arrayRemove in Firestore. Setting deleteToken=true also clears the local FCM instance.
+     * Sets isSigningOut=true to block race conditions with onNewToken/onTokenRefreshed.
      */
-    suspend fun removeDeviceToken(context: Context, userId: String) {
+    suspend fun removeDeviceToken(context: Context, userId: String, deleteToken: Boolean = false) {
         if (userId.isBlank()) return
+        isSigningOut = true
         runCatching {
             val lastToken = getLastSyncedToken(context)
                 ?: runCatching { FirebaseMessaging.getInstance().token.await() }.getOrNull()
@@ -128,12 +140,14 @@ object FcmTokenManager {
                 }
             }
 
-            // Delete local FCM registration token so next session gets a fresh token
-            runCatching {
-                FirebaseMessaging.getInstance().deleteToken().await()
-                Log.d(TAG, "Deleted local FCM registration token via FirebaseMessaging.deleteToken()")
-            }.onFailure { err ->
-                Log.w(TAG, "Failed to delete local FCM token: ${err.message}")
+            // Optional deleteToken (defaults to false to preserve token instance while revoking server registration)
+            if (deleteToken) {
+                runCatching {
+                    FirebaseMessaging.getInstance().deleteToken().await()
+                    Log.d(TAG, "Deleted local FCM registration token via FirebaseMessaging.deleteToken()")
+                }.onFailure { err ->
+                    Log.w(TAG, "Failed to delete local FCM token: ${err.message}")
+                }
             }
 
             getPrefs(context).edit().remove(KEY_LAST_SYNCED_TOKEN).apply()
@@ -146,10 +160,11 @@ object FcmTokenManager {
     /**
      * Non-suspending fallback for background or fire-and-forget contexts.
      */
-    fun removeDeviceTokenAsync(context: Context, userId: String) {
+    fun removeDeviceTokenAsync(context: Context, userId: String, deleteToken: Boolean = false) {
         if (userId.isBlank()) return
+        isSigningOut = true
         scope.launch {
-            removeDeviceToken(context, userId)
+            removeDeviceToken(context, userId, deleteToken)
         }
     }
 
@@ -157,9 +172,13 @@ object FcmTokenManager {
      * Called when FirebaseMessagingService receives onNewToken.
      */
     fun onTokenRefreshed(context: Context, newToken: String) {
-        if (newToken.isBlank()) return
+        if (isSigningOut || newToken.isBlank()) {
+            Log.d(TAG, "Suppressed onTokenRefreshed: isSigningOut=$isSigningOut, blank=${newToken.isBlank()}")
+            return
+        }
         scope.launch {
             runCatching {
+                if (isSigningOut) return@launch
                 val currentUid = Firebase.auth.currentUser?.uid
                 if (!currentUid.isNullOrBlank()) {
                     val db = FirebaseFirestore.getInstance(

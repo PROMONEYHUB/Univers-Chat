@@ -107,8 +107,8 @@ self.addEventListener("notificationclick", (event) => {
         const endpointUrl = `https://${FUNCTION_REGION}-${PROJECT_ID}.cloudfunctions.net/declineCallWeb?callId=${encodeURIComponent(callId)}&token=${encodeURIComponent(token)}`;
         try {
           await fetch(endpointUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
+            method: "GET",
+            mode: "no-cors",
           });
         } catch (err) {
           console.error("Failed to decline call via secure HTTPS endpoint:", err);

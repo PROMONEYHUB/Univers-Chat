@@ -227,9 +227,12 @@ data class Message(
     val ephemeralPublicKey: String? = null,
     val encryptionIv: String? = null,
     val senderIdentityKey: String? = null,
+    val deliveredTo: Map<String, Timestamp> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun isDeliveredTo(userId: String): Boolean = deliveredTo.containsKey(userId)
+
     fun reactionSummaries(
         currentUserId: String,
         preferredOrder: List<String> = DEFAULT_TAPBACK_ORDER

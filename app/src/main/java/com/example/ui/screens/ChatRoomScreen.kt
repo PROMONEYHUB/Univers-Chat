@@ -141,6 +141,7 @@ private data class PreparedChatRoomRow(
     val displayMessage: Message,
     val isOwnMessage: Boolean,
     val isRead: Boolean,
+    val isDelivered: Boolean = false,
     val showDayHeader: Boolean,
     val dayHeaderLabel: String,
     val isFirstInCluster: Boolean,
@@ -317,6 +318,7 @@ fun ChatRoomScreen(
                 message = msg,
                 currentUserId = viewModel.currentUserId
             ) == true
+            val isDelivered = isRead || msg.deliveredTo.any { it.key != viewModel.currentUserId }
             val baseType = when {
                 msg.type == Message.TYPE_AUDIO || resolveVoiceAudioUrl(msg) != null -> "audio"
                 msg.type == Message.TYPE_IMAGE || !msg.imageBase64.isNullOrBlank() -> "image"
@@ -330,6 +332,7 @@ fun ChatRoomScreen(
                 displayMessage = displayMsg,
                 isOwnMessage = isOwn,
                 isRead = isRead,
+                isDelivered = isDelivered,
                 showDayHeader = showDayHeader,
                 dayHeaderLabel = dayHeaderLabel,
                 isFirstInCluster = isFirstInCluster,
@@ -1592,6 +1595,7 @@ private fun ChatRoomMessageList(
                     isGroup = isGroup,
                     currentUserId = currentUserId,
                     isRead = row.isRead,
+                    isDelivered = row.isDelivered,
                     isFirstInCluster = row.isFirstInCluster,
                     isLastInCluster = row.isLastInCluster,
                     onLongPressOrTapActions = { onSelectMessageForActions(msg) },

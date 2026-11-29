@@ -497,7 +497,14 @@ exports.notifyOnCallSessionUpdated = onDocumentUpdated(
 exports.declineCallWeb = onRequest(
   {
     region: FUNCTION_REGION,
-    cors: [/localhost/, /\.web\.app$/, /\.firebaseapp\.com$/, /\.run\.app$/],
+    cors: [
+      /localhost/,
+      /\.web\.app$/,
+      /\.firebaseapp\.com$/,
+      /\.run\.app$/,
+      "https://ais-dev-yoon2hvx4jdqixycdcu2pl-491219220289.asia-east1.run.app",
+      "https://ais-pre-yoon2hvx4jdqixycdcu2pl-491219220289.asia-east1.run.app",
+    ],
   },
   async (req, res) => {
     try {
