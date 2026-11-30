@@ -24,13 +24,12 @@ import kotlinx.coroutines.tasks.await
  * Handles Firebase Cloud Messaging (FCM) background push notifications for Univers Chat.
  *
  * Responsibilities:
- * 1. onNewToken: Rotates and synchronizes device registration tokens to Firestore (both `users`
- *    and `private_users` collections) and local SharedPreferences.
+ * 1. onNewToken: Rotates and synchronizes device registration tokens to Firestore `private_users`
+ *    collection and local SharedPreferences.
  * 2. onMessageReceived:
- *    - type="call_incoming": Launches full-screen intent to IncomingCallActivity with custom ringtone.
+ *    - type="call_incoming": Launches full-screen intent to IncomingCallActivity with foreground service ringtone.
  *    - type="call_ended" / "call_cancelled" / "call_missed": Cancels notification and dismisses ringing UI.
  *    - type="message": Displays high-priority grouped message notification with inline Reply & Mark Read actions.
- *      Checks `conversation.mutedBy[currentUserId] === true` and suppresses alert if muted.
  */
 open class MyFirebaseMessagingService : FirebaseMessagingService() {
 
@@ -134,7 +133,12 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                                 .document(convId)
                                 .collection("messages")
                                 .document(messageId)
-                                .update("deliveredTo.$currentUserId", FieldValue.serverTimestamp())
+                                .update(
+                                    mapOf(
+                                        "deliveredTo.$currentUserId" to FieldValue.serverTimestamp(),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
                                 .await()
                             Log.d(TAG, "Acknowledged deliveredTo.$currentUserId for message $messageId in $convId")
                         }.onFailure { err ->
@@ -194,30 +198,23 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         private const val TAG = "MyFirebaseMessagingService"
 
         /**
-         * Saves the FCM registration token to both `users` and `private_users` collections
-         * in Firestore. Logs failures explicitly rather than swallowing errors.
+         * Saves the FCM registration token to `private_users/{userId}` in Firestore.
+         * Logs failures explicitly rather than swallowing errors.
          */
         suspend fun saveTokenToFirestore(context: Context, userId: String, token: String) {
             if (userId.isBlank() || token.isBlank()) return
             val dbId = context.getString(R.string.firestore_database_id)
             val db = FirebaseFirestore.getInstance(dbId)
 
-            // 1. Update canonical 'users' document
-            runCatching {
-                db.collection("users")
-                    .document(userId)
-                    .update("fcmTokens", FieldValue.arrayUnion(token))
-                    .await()
-                Log.d(TAG, "Saved FCM token to users/$userId")
-            }.onFailure { err ->
-                Log.e(TAG, "Failed saving FCM token to users/$userId: ${err.message}", err)
-            }
-
-            // 2. Update 'private_users' document mirror
             runCatching {
                 db.collection("private_users")
                     .document(userId)
-                    .update("fcmTokens", FieldValue.arrayUnion(token))
+                    .update(
+                        mapOf(
+                            "fcmTokens" to FieldValue.arrayUnion(token),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
                     .await()
                 Log.d(TAG, "Saved FCM token to private_users/$userId")
             }.onFailure { err ->

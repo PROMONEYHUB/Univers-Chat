@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.BuildConfig
+import com.example.notifications.FcmTokenManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
@@ -216,6 +217,7 @@ object TelegramOtpClient {
         }
 
         val authResult = Firebase.auth.signInWithCustomToken(customToken).await()
+        FcmTokenManager.setSigningOut(false)
         val firebaseUser = authResult.user
         if (firebaseUser != null && (resolvedName != null || resolvedPhoto != null)) {
             runCatching {

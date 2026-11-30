@@ -360,7 +360,6 @@ object NotificationHelper {
     ): Notification {
         ensureChannels(context)
         val notifId = callNotificationIdFor(callId)
-        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 
         // Full Screen Intent to IncomingCallActivity
         val fullScreenIntent = Intent(context, com.example.calls.IncomingCallActivity::class.java).apply {
@@ -426,8 +425,7 @@ object NotificationHelper {
             .setContentText(callTypeTitle)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setSound(ringtoneUri)
-            .setVibrate(longArrayOf(0, 1000, 800, 1000, 800))
+            .setSilent(true)
             .setOngoing(true)
             .setAutoCancel(false)
             .setTimeoutAfter(30_000L)
@@ -475,12 +473,15 @@ object NotificationHelper {
             // Permission revoked concurrently
         }
 
-        // Start looping ringtone foreground service (phoneCall type)
+        // Start looping ringtone foreground service (phoneCall type) as the sole audio/vibration source
         com.example.calls.IncomingCallRingtoneService.start(
             context = context,
             callId = callId,
+            callerId = callerId,
             callerName = callerName,
-            isVideoCall = isVideoCall
+            callerPhotoUrl = callerPhotoUrl,
+            isVideoCall = isVideoCall,
+            conversationId = conversationId
         )
     }
 

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import com.example.notifications.FcmTokenManager
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseTooManyRequestsException
@@ -146,6 +147,7 @@ suspend fun signInWithPhoneCredential(
     AuthProfilePrefill.pendingDisplayName = cleanedName
     return runCatching {
         val result = Firebase.auth.signInWithCredential(credential).await()
+        FcmTokenManager.setSigningOut(false)
         val user = result.user
         if (user != null && cleanedName != null && user.displayName.isNullOrBlank()) {
             runCatching {

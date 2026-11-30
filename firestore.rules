@@ -164,6 +164,7 @@ service cloud.firestore {
            changed.hasOnly(['pinnedBy', 'updatedAt']) ||
            changed.hasOnly(['mutedBy', 'updatedAt']) ||
            changed.hasOnly(['pinnedBy', 'mutedBy', 'updatedAt']) ||
+           changed.hasOnly(['unreadCounts', 'updatedAt']) ||
            changed.hasOnly(['unreadCounts', 'lastReadAt', 'updatedAt']) ||
            changed.hasOnly(['pinnedMessageId', 'pinnedMessagePreview', 'pinnedMessageSenderName', 'updatedAt'])
          )) ||
@@ -340,7 +341,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'readReceiptsEnabled', 'notificationsEnabled', 'blockedUserIds', 'phoneHash', 'contactHashes', 'fcmTokens', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'readReceiptsEnabled', 'notificationsEnabled', 'phoneHash', 'createdAt', 'updatedAt']) &&
                        isValidPrivateUser(incoming());
 
       allow update: if isSignedIn() &&
@@ -354,13 +355,13 @@ service cloud.firestore {
                            'createdAt' in existing() &&
                            incoming().userId == existing().userId &&
                            incoming().createdAt == existing().createdAt &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'readReceiptsEnabled', 'notificationsEnabled', 'blockedUserIds', 'phoneHash', 'contactHashes', 'fcmTokens', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'readReceiptsEnabled', 'notificationsEnabled', 'phoneHash', 'updatedAt'])
                          ) ||
                          (
                            (!('userId' in existing()) || !('email' in existing()) || !('createdAt' in existing())) &&
                            incoming().userId == request.auth.uid &&
                            incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
-                           incoming().keys().hasOnly(['userId', 'email', 'readReceiptsEnabled', 'notificationsEnabled', 'blockedUserIds', 'phoneHash', 'contactHashes', 'fcmTokens', 'createdAt', 'updatedAt'])
+                           incoming().keys().hasOnly(['userId', 'email', 'readReceiptsEnabled', 'notificationsEnabled', 'phoneHash', 'createdAt', 'updatedAt'])
                          )
                        );
 

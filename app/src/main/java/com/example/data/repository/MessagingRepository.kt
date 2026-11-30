@@ -27,6 +27,7 @@ import com.example.data.local.LocalModelMappers.toDomainModel
 import com.example.data.local.LocalModelMappers.toEntity
 import com.example.data.local.UniversDatabase
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
 
 class MessagingRepository(
     private val db: FirebaseFirestore,
@@ -96,11 +98,19 @@ class MessagingRepository(
         )
         val cleanE2eeKey = e2eePublicKey?.trim()?.take(256)?.takeIf { it.isNotBlank() }
 
-        val privateRef = db.collection(USERS_COLLECTION).document(uid)
+        val privateRef = db.collection(PRIVATE_USERS_COLLECTION).document(uid)
+        val legacyUsersRef = db.collection(USERS_COLLECTION).document(uid)
         val profileRef = db.collection(USER_PROFILES_COLLECTION).document(uid)
 
         try {
             val privateSnap = privateRef.get().await()
+            val legacyUsersSnap = if (!privateSnap.exists()) {
+                runCatching { legacyUsersRef.get().await() }.getOrNull()
+            } else {
+                null
+            }
+            val seedSnap = if (privateSnap.exists()) privateSnap else legacyUsersSnap
+
             val hasCanonicalPrivateSchema = privateSnap.exists() &&
                 privateSnap.getString("userId") == uid &&
                 (privateSnap.getString("email")?.length ?: 0) >= 3 &&
@@ -109,22 +119,22 @@ class MessagingRepository(
                 !privateSnap.contains("authProvider")
 
             if (!hasCanonicalPrivateSchema) {
-                val existingCreatedAt = privateSnap.getTimestamp("createdAt")
-                val existingReadReceipts = privateSnap.getBoolean("readReceiptsEnabled") ?: true
-                val existingNotifications = privateSnap.getBoolean("notificationsEnabled") ?: true
-                val existingBlocked = (privateSnap.get("blockedUserIds") as? List<*>)
+                val existingCreatedAt = seedSnap?.getTimestamp("createdAt")
+                val existingReadReceipts = seedSnap?.getBoolean("readReceiptsEnabled") ?: true
+                val existingNotifications = seedSnap?.getBoolean("notificationsEnabled") ?: true
+                val existingBlocked = (seedSnap?.get("blockedUserIds") as? List<*>)
                     ?.filterIsInstance<String>()
                     ?.take(100)
                     ?: emptyList()
-                val existingContactHashes = (privateSnap.get("contactHashes") as? List<*>)
+                val existingContactHashes = (seedSnap?.get("contactHashes") as? List<*>)
                     ?.filterIsInstance<String>()
                     ?.take(500)
                     ?: emptyList()
-                val existingFcmTokens = (privateSnap.get("fcmTokens") as? List<*>)
+                val existingFcmTokens = (seedSnap?.get("fcmTokens") as? List<*>)
                     ?.filterIsInstance<String>()
                     ?.take(20)
                     ?: emptyList()
-                val existingPhoneHash = privateSnap.getString("phoneHash")?.takeIf { it.isNotBlank() }
+                val existingPhoneHash = seedSnap?.getString("phoneHash")?.takeIf { it.isNotBlank() }
                     ?: computedPhoneHash
                 val payload = mutableMapOf<String, Any>(
                     "userId" to uid,
@@ -256,7 +266,7 @@ class MessagingRepository(
             .filter { it.length == 64 }
             .distinct()
             .take(500)
-        val docRef = db.collection(USERS_COLLECTION).document(uid)
+        val docRef = db.collection(PRIVATE_USERS_COLLECTION).document(uid)
         try {
             val snap = docRef.get().await()
             if (!snap.exists()) return@runCatching
@@ -276,9 +286,9 @@ class MessagingRepository(
 
     fun observePrivateUser(userId: String): Flow<PrivateUser?> = flow {
         val uid = requireUserId()
-        val path = "$USERS_COLLECTION/$userId"
+        val path = "$PRIVATE_USERS_COLLECTION/$userId"
         emitAll(
-            db.collection(USERS_COLLECTION).document(userId)
+            db.collection(PRIVATE_USERS_COLLECTION).document(userId)
                 .snapshots()
                 .map { it.toObject(PrivateUser::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .logFirestoreErrors(OperationType.GET, path, uid)
@@ -359,6 +369,7 @@ class MessagingRepository(
                     .snapshots()
                     .map { snapshot ->
                         val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        markMessagesDeliveredIfNeeded(conversationId, uid, remoteMessages)
                         val entities = remoteMessages.map { it.toEntity(CachedMessageEntity.SYNC_SENT) }
                         localDb.messageDao().insertAll(entities)
                     }
@@ -379,11 +390,62 @@ class MessagingRepository(
                 .whereArrayContains("participantIds", userId)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
+                    val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    markMessagesDeliveredIfNeeded(conversationId, uid, remoteMessages)
+                    remoteMessages.sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
                 }
                 .logFirestoreErrors(OperationType.LIST, path, uid)
                 .collect { send(it) }
+        }
+    }
+
+    private fun markMessagesDeliveredIfNeeded(
+        conversationId: String,
+        currentUid: String,
+        messages: List<Message>
+    ) {
+        if (conversationId.isBlank() || currentUid.isBlank()) return
+        val pending = messages.filter { msg ->
+            msg.id.isNotBlank() &&
+                msg.senderId != currentUid &&
+                currentUid in msg.participantIds &&
+                !msg.deliveredTo.containsKey(currentUid) &&
+                acknowledgedDeliveryKeys.add("$conversationId|${msg.id}|$currentUid")
+        }
+        if (pending.isEmpty()) return
+        deliveryAckScope.launch {
+            pending.forEach { msg ->
+                runCatching {
+                    db.collection(CONVERSATIONS_COLLECTION)
+                        .document(conversationId)
+                        .collection(MESSAGES_SUBCOLLECTION)
+                        .document(msg.id)
+                        .update(
+                            mapOf(
+                                "deliveredTo.$currentUid" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        .await()
+                }.onFailure {
+                    acknowledgedDeliveryKeys.remove("$conversationId|${msg.id}|$currentUid")
+                }
+            }
+        }
+    }
+
+    suspend fun acknowledgeRecentIncomingDeliveries(conversationId: String) {
+        val uid = auth.currentUser?.uid ?: return
+        if (conversationId.isBlank()) return
+        runCatching {
+            val snap = db.collection(CONVERSATIONS_COLLECTION)
+                .document(conversationId)
+                .collection(MESSAGES_SUBCOLLECTION)
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+            val messages = snap.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            markMessagesDeliveredIfNeeded(conversationId, uid, messages)
         }
     }
 
@@ -476,7 +538,7 @@ class MessagingRepository(
         notificationsEnabled: Boolean
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
-        val docRef = db.collection(USERS_COLLECTION).document(uid)
+        val docRef = db.collection(PRIVATE_USERS_COLLECTION).document(uid)
         try {
             val snap = docRef.get().await()
             if (!snap.exists()) return@runCatching
@@ -501,7 +563,7 @@ class MessagingRepository(
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         require(targetUserId.isNotBlank() && targetUserId != uid) { "Invalid user to block." }
-        val docRef = db.collection(USERS_COLLECTION).document(uid)
+        val docRef = db.collection(PRIVATE_USERS_COLLECTION).document(uid)
         try {
             val snap = docRef.get().await()
             if (!snap.exists()) {
@@ -913,8 +975,6 @@ class MessagingRepository(
             "lastMessageType" to type,
             "lastMessageAt" to FieldValue.serverTimestamp(),
             "unreadCounts.$uid" to 0L,
-            "typingBy.$uid" to FieldValue.delete(),
-            "lastReadAt.$uid" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         conversation.participantIds
@@ -960,6 +1020,16 @@ class MessagingRepository(
                 batch.update(convRef, convUpdatePayload)
             }.await()
             localDb?.messageDao()?.updateSyncStatus(msgRef.id, CachedMessageEntity.SYNC_SENT)
+            if (conversation.typingBy.containsKey(uid)) {
+                runCatching {
+                    convRef.update(
+                        mapOf(
+                            "typingBy.$uid" to FieldValue.delete(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
         } catch (e: CancellationException) {
             localDb?.messageDao()?.updateSyncStatus(msgRef.id, CachedMessageEntity.SYNC_FAILED)
             throw e
@@ -1483,9 +1553,12 @@ class MessagingRepository(
     companion object {
         const val SYSTEM_AUTH_BOT_ID = "system_auth_bot"
         const val USERS_COLLECTION = "users"
+        const val PRIVATE_USERS_COLLECTION = "private_users"
         const val USER_PROFILES_COLLECTION = "user_profiles"
         const val CONVERSATIONS_COLLECTION = "conversations"
         const val MESSAGES_SUBCOLLECTION = "messages"
         private const val MAX_PROFILE_PHOTO_LENGTH = 60_000
+        private val deliveryAckScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        private val acknowledgedDeliveryKeys = ConcurrentHashMap.newKeySet<String>()
     }
 }

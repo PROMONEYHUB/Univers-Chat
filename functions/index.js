@@ -111,19 +111,22 @@ exports.notifyContactsOnUserJoined = onDocumentCreated(
 
     const db = getFirestore(DATABASE_ID);
 
-    const matchingUsersSnap = await db
-      .collection("users")
-      .where("contactHashes", "array-contains", phoneHash)
-      .get();
+    const [matchingPrivateSnap, matchingUsersSnap] = await Promise.all([
+      db.collection("private_users").where("contactHashes", "array-contains", phoneHash).get(),
+      db.collection("users").where("contactHashes", "array-contains", phoneHash).get(),
+    ]);
 
-    if (matchingUsersSnap.empty) {
+    const recipientUidSet = new Set();
+    matchingPrivateSnap.docs.forEach((doc) => recipientUidSet.add(doc.id));
+    matchingUsersSnap.docs.forEach((doc) => recipientUidSet.add(doc.id));
+
+    if (recipientUidSet.size === 0) {
       logger.info(`No existing users had contact hash matching new user ${newUserId}.`);
       return;
     }
 
     const tokenEntries = [];
-    for (const userDoc of matchingUsersSnap.docs) {
-      const recipientUid = userDoc.id;
+    for (const recipientUid of recipientUidSet) {
       if (recipientUid === newUserId) continue;
 
       const userTokens = await getMergedUserTokens(db, recipientUid);
@@ -140,7 +143,7 @@ exports.notifyContactsOnUserJoined = onDocumentCreated(
     }
 
     if (tokenEntries.length === 0) {
-      logger.info(`Matched ${matchingUsersSnap.size} user(s) for ${newUserId}, but none had active FCM tokens.`);
+      logger.info(`Matched ${recipientUidSet.size} user(s) for ${newUserId}, but none had active FCM tokens.`);
       return;
     }
 

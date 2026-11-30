@@ -125,6 +125,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.example.data.repository.MessagingRepository
+import com.example.notifications.FcmTokenManager
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -297,6 +298,7 @@ fun AuthScreen(
         coroutineScope.launch {
             runCatching {
                 val authResult = Firebase.auth.signInAnonymously().await()
+                FcmTokenManager.setSigningOut(false)
                 val firebaseUser = authResult.user
                 if (firebaseUser != null) {
                     val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))

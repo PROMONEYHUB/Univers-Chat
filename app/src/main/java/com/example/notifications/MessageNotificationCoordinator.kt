@@ -320,6 +320,12 @@ object MessageNotificationCoordinator {
             val senderId = conv.lastMessageSenderId
             if (senderId.isBlank() || senderId == currentUserId) continue
             if (senderId in blockedUserIds) continue
+
+            scope.launch {
+                val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+                MessagingRepository(db = db, auth = Firebase.auth).acknowledgeRecentIncomingDeliveries(conv.id)
+            }
+
             if (conv.isMutedBy(currentUserId)) continue
             if (!notificationsEnabled) continue
 

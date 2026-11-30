@@ -317,6 +317,7 @@ private fun AuthenticatedShell(
     var requestedNotificationOnce by rememberSaveable(currentUserId) { mutableStateOf(false) }
 
     LaunchedEffect(currentUserId) {
+        FcmTokenManager.setSigningOut(false)
         NotificationHelper.ensureChannels(context)
         MessageNotificationCoordinator.startObservingForUser(context, currentUserId)
         if (currentUserId.isNotBlank()) {

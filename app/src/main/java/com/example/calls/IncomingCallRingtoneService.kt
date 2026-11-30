@@ -49,14 +49,24 @@ class IncomingCallRingtoneService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_START_RINGING
         val callId = intent?.getStringExtra(NotificationHelper.EXTRA_CALL_ID).orEmpty()
+        val callerId = intent?.getStringExtra(NotificationHelper.EXTRA_CALLER_ID).orEmpty()
         val callerName = intent?.getStringExtra(NotificationHelper.EXTRA_CALLER_NAME).orEmpty()
+        val callerPhotoUrl = intent?.getStringExtra(NotificationHelper.EXTRA_CALLER_PHOTO)
         val isVideoCall = intent?.getBooleanExtra(NotificationHelper.EXTRA_IS_VIDEO_CALL, false) ?: false
+        val conversationId = intent?.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
 
         when (action) {
             ACTION_START_RINGING -> {
                 if (callId.isNotBlank()) {
                     activeCallId = callId
-                    startRingingForeground(callId, callerName, isVideoCall)
+                    startRingingForeground(
+                        callId = callId,
+                        callerId = callerId,
+                        callerName = callerName,
+                        callerPhotoUrl = callerPhotoUrl,
+                        isVideoCall = isVideoCall,
+                        conversationId = conversationId
+                    )
                 }
             }
             ACTION_STOP_RINGING -> {
@@ -66,14 +76,22 @@ class IncomingCallRingtoneService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startRingingForeground(callId: String, callerName: String, isVideoCall: Boolean) {
+    private fun startRingingForeground(
+        callId: String,
+        callerId: String,
+        callerName: String,
+        callerPhotoUrl: String?,
+        isVideoCall: Boolean,
+        conversationId: String?
+    ) {
         val notification = NotificationHelper.buildIncomingCallNotification(
             context = this,
             callId = callId,
-            callerId = "",
+            callerId = callerId,
             callerName = callerName,
-            callerPhotoUrl = null,
-            isVideoCall = isVideoCall
+            callerPhotoUrl = callerPhotoUrl,
+            isVideoCall = isVideoCall,
+            conversationId = conversationId
         )
         val notifId = NotificationHelper.callNotificationIdFor(callId)
 
@@ -212,12 +230,23 @@ class IncomingCallRingtoneService : Service() {
         const val ACTION_START_RINGING = "com.example.calls.ACTION_START_RINGING"
         const val ACTION_STOP_RINGING = "com.example.calls.ACTION_STOP_RINGING"
 
-        fun start(context: Context, callId: String, callerName: String, isVideoCall: Boolean) {
+        fun start(
+            context: Context,
+            callId: String,
+            callerId: String = "",
+            callerName: String,
+            callerPhotoUrl: String? = null,
+            isVideoCall: Boolean,
+            conversationId: String? = null
+        ) {
             val intent = Intent(context, IncomingCallRingtoneService::class.java).apply {
                 action = ACTION_START_RINGING
                 putExtra(NotificationHelper.EXTRA_CALL_ID, callId)
+                putExtra(NotificationHelper.EXTRA_CALLER_ID, callerId)
                 putExtra(NotificationHelper.EXTRA_CALLER_NAME, callerName)
+                putExtra(NotificationHelper.EXTRA_CALLER_PHOTO, callerPhotoUrl)
                 putExtra(NotificationHelper.EXTRA_IS_VIDEO_CALL, isVideoCall)
+                putExtra(NotificationHelper.EXTRA_CONVERSATION_ID, conversationId)
             }
             try {
                 ContextCompat.startForegroundService(context, intent)
