@@ -43,7 +43,29 @@ object SignalProtocolEngine {
     private const val GCM_TAG_BITS = 128
     private const val GCM_IV_LEN = 12
     private val secureRandom = SecureRandom()
-    private val decryptedPlaintextCache = LruCache<String, String>(512)
+    private val decryptedPlaintextCache = LruCache<String, String>(1024)
+
+    fun decryptMessageFast(
+        context: Context,
+        conversationId: String,
+        currentUserId: String,
+        message: com.example.data.model.Message,
+        peerPublicKeyB64: String? = null
+    ): com.example.data.model.Message {
+        if (!message.isEncrypted) return message
+        val plain = decryptMessage(
+            context = context,
+            conversationId = conversationId,
+            currentUserId = currentUserId,
+            senderId = message.senderId,
+            ciphertextBase64 = message.text,
+            ivBase64 = message.encryptionIv,
+            ephemeralPublicKeyB64 = message.ephemeralPublicKey,
+            senderIdentityKeyB64 = message.senderIdentityKey,
+            peerPublicKeyB64 = peerPublicKeyB64
+        )
+        return if (plain != null) message.copy(text = plain) else message
+    }
 
     fun encryptMessage(
         context: Context,

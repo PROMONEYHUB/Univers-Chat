@@ -321,9 +321,12 @@ object MessageNotificationCoordinator {
             if (senderId.isBlank() || senderId == currentUserId) continue
             if (senderId in blockedUserIds) continue
 
-            scope.launch {
-                val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
-                MessagingRepository(db = db, auth = Firebase.auth).acknowledgeRecentIncomingDeliveries(conv.id)
+            val isViewingThisChat = appInForeground && activeConversationId == conv.id
+            if (!isViewingThisChat) {
+                scope.launch {
+                    val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+                    MessagingRepository(db = db, auth = Firebase.auth).acknowledgeRecentIncomingDeliveries(conv.id)
+                }
             }
 
             if (conv.isMutedBy(currentUserId)) continue
@@ -333,7 +336,6 @@ object MessageNotificationCoordinator {
             if (lastNotifiedEventKeys[conv.id] == eventKey) continue
             lastNotifiedEventKeys[conv.id] = eventKey
 
-            val isViewingThisChat = appInForeground && activeConversationId == conv.id
             if (isViewingThisChat) continue
 
             val convTitle = conv.displayTitleFor(currentUserId)

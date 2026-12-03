@@ -1,10 +1,12 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.RecordedVoiceFile
 import com.example.crypto.EncryptedPayload
+import com.example.crypto.SignalProtocolEngine
 import com.example.data.model.Conversation
 import com.example.data.model.Message
 import com.example.data.model.UiState
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface VoiceUploadState {
@@ -42,7 +45,9 @@ sealed interface VoiceUploadState {
 class ChatRoomViewModel(
     private val repository: MessagingRepository,
     val conversationId: String,
-    val currentUserId: String
+    val currentUserId: String,
+    private val applicationContext: Context? = null,
+    initialConversation: Conversation? = null
 ) : ViewModel() {
 
     val conversationState: StateFlow<UiState<Conversation?>> =
@@ -60,7 +65,7 @@ class ChatRoomViewModel(
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
+                initialValue = if (initialConversation != null) UiState.Success(initialConversation) else UiState.Loading
             )
 
     private val _messageLimit = MutableStateFlow(30)
@@ -76,7 +81,24 @@ class ChatRoomViewModel(
             .flatMapLatest { limit ->
                 repository.observePagedMessages(conversationId, currentUserId, limit)
             }
-            .map<List<Message>, UiState<List<Message>>> { UiState.Success(it) }
+            .map<List<Message>, UiState<List<Message>>> { rawMessages ->
+                val ctx = applicationContext
+                val decrypted = if (ctx != null) {
+                    withContext(Dispatchers.Default) {
+                        rawMessages.map { msg ->
+                            SignalProtocolEngine.decryptMessageFast(
+                                context = ctx,
+                                conversationId = conversationId,
+                                currentUserId = currentUserId,
+                                message = msg
+                            )
+                        }
+                    }
+                } else {
+                    rawMessages
+                }
+                UiState.Success(decrypted)
+            }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -200,6 +222,7 @@ class ChatRoomViewModel(
         senderProfile: UserProfile,
         text: String,
         encryptedPayload: EncryptedPayload? = null,
+        peerE2eeKey: String? = null,
         onSuccess: () -> Unit
     ) {
         val editing = _editingMessage.value
@@ -208,21 +231,37 @@ class ChatRoomViewModel(
         typingIdleJob = null
         isMarkedTyping = false
         lastTypingHeartbeatMs = 0L
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             _isSending.value = true
-            val result = if (editing != null) {
-                repository.editMessage(conversationId, editing.id, text, encryptedPayload)
+            val isGroup = conversation.type == Conversation.TYPE_GROUP
+            val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
+                SignalProtocolEngine.encryptMessage(
+                    context = applicationContext,
+                    conversationId = conversation.id,
+                    senderId = currentUserId,
+                    peerPublicKeyB64 = peerE2eeKey,
+                    plaintext = text
+                )
             } else {
-                repository.sendTextMessage(conversation, senderProfile, text, replying, encryptedPayload)
+                null
             }
-            result.onSuccess {
-                _isSending.value = false
-                _editingMessage.value = null
-                _replyingTo.value = null
-                onSuccess()
-            }.onFailure { err ->
-                _isSending.value = false
-                _errorBanner.value = err.localizedMessage ?: "Failed to send message"
+
+            val result = if (editing != null) {
+                repository.editMessage(conversationId, editing.id, text, resolvedPayload)
+            } else {
+                repository.sendTextMessage(conversation, senderProfile, text, replying, resolvedPayload)
+            }
+
+            withContext(Dispatchers.Main) {
+                result.onSuccess {
+                    _isSending.value = false
+                    _editingMessage.value = null
+                    _replyingTo.value = null
+                    onSuccess()
+                }.onFailure { err ->
+                    _isSending.value = false
+                    _errorBanner.value = err.localizedMessage ?: "Failed to send message"
+                }
             }
         }
     }

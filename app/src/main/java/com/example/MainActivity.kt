@@ -757,10 +757,13 @@ private fun AuthenticatedShell(
                                                 val app = checkNotNull(this[APPLICATION_KEY])
                                                 val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
                                                 val localDb = UniversDatabase.getInstance(app)
+                                                val initialConv = allConversations.firstOrNull { it.id == selectedId }
                                                 ChatRoomViewModel(
                                                     repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
                                                     conversationId = selectedId,
-                                                    currentUserId = currentUserId
+                                                    currentUserId = currentUserId,
+                                                    applicationContext = app.applicationContext,
+                                                    initialConversation = initialConv
                                                 )
                                             }
                                         }
@@ -1297,10 +1300,13 @@ private fun AuthenticatedShell(
                                             val app = checkNotNull(this[APPLICATION_KEY])
                                             val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
                                             val localDb = UniversDatabase.getInstance(app)
+                                            val initialConv = allConversations.firstOrNull { it.id == conversationId }
                                             ChatRoomViewModel(
                                                 repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
                                                 conversationId = conversationId,
-                                                currentUserId = currentUserId
+                                                currentUserId = currentUserId,
+                                                applicationContext = app.applicationContext,
+                                                initialConversation = initialConv
                                             )
                                         }
                                     }

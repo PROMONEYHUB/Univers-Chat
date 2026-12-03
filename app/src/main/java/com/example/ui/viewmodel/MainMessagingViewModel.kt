@@ -110,7 +110,7 @@ class MainMessagingViewModel(
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                started = SharingStarted.Eagerly,
                 initialValue = UiState.Loading
             )
 
@@ -128,7 +128,7 @@ class MainMessagingViewModel(
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                started = SharingStarted.Eagerly,
                 initialValue = UiState.Loading
             )
 

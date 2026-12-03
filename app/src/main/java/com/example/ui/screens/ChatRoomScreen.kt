@@ -236,33 +236,12 @@ fun ChatRoomScreen(
     }
     val isE2eeActive = !isGroup && !peerE2eeKey.isNullOrBlank()
 
-    val decryptedMessages = remember(messages, peerE2eeKey, viewModel.currentUserId, conversation?.id) {
-        val convId = conversation?.id ?: return@remember messages
-        messages.map { msg ->
-            if (!msg.isEncrypted) {
-                msg
-            } else {
-                val plain = SignalProtocolEngine.decryptMessage(
-                    context = context,
-                    conversationId = convId,
-                    currentUserId = viewModel.currentUserId,
-                    senderId = msg.senderId,
-                    ciphertextBase64 = msg.text,
-                    ivBase64 = msg.encryptionIv,
-                    ephemeralPublicKeyB64 = msg.ephemeralPublicKey,
-                    senderIdentityKeyB64 = msg.senderIdentityKey,
-                    peerPublicKeyB64 = peerE2eeKey
-                )
-                msg.copy(text = plain ?: "Encrypted message (key exchange pending)")
-            }
-        }
+    val photoMessages = remember(messages) {
+        messages.filter { it.type == Message.TYPE_IMAGE && !it.imageBase64.isNullOrBlank() }
     }
-    val photoMessages = remember(decryptedMessages) {
-        decryptedMessages.filter { it.type == Message.TYPE_IMAGE && !it.imageBase64.isNullOrBlank() }
-    }
-    val filteredMessages = remember(decryptedMessages, showSearchBar, inChatSearchQuery) {
-        if (!showSearchBar || inChatSearchQuery.isBlank()) decryptedMessages
-        else decryptedMessages.filter { msg ->
+    val filteredMessages = remember(messages, showSearchBar, inChatSearchQuery) {
+        if (!showSearchBar || inChatSearchQuery.isBlank()) messages
+        else messages.filter { msg ->
             msg.text.contains(inChatSearchQuery, ignoreCase = true) ||
                 msg.senderName.contains(inChatSearchQuery, ignoreCase = true) ||
                 (msg.pollQuestion?.contains(inChatSearchQuery, ignoreCase = true) == true) ||
@@ -277,7 +256,7 @@ fun ChatRoomScreen(
         currentUserProfile?.userId,
         currentUserProfile?.displayName,
         currentUserProfile?.photoUrl,
-        allPeople.map { Triple(it.userId, it.displayName, it.photoUrl) }
+        allPeople
     ) {
         val nextMap = mutableMapOf<String, Pair<String, String>>()
         currentUserProfile?.let { nextMap[it.userId] = Pair(it.displayName, it.photoUrl) }
@@ -1204,24 +1183,11 @@ fun ChatRoomScreen(
                             haptics.success()
                             draftText = ""
                             isTrayOpen = false
-                            val encryptedPayload = if (isE2eeActive) {
-                                peerE2eeKey?.let { peerKey ->
-                                    SignalProtocolEngine.encryptMessage(
-                                        context = context,
-                                        conversationId = conv.id,
-                                        senderId = viewModel.currentUserId,
-                                        peerPublicKeyB64 = peerKey,
-                                        plaintext = trimmed
-                                    )
-                                }
-                            } else {
-                                null
-                            }
                             viewModel.sendOrEditText(
                                 conversation = conv,
                                 senderProfile = profile,
                                 text = trimmed,
-                                encryptedPayload = encryptedPayload
+                                peerE2eeKey = peerE2eeKey
                             ) {}
                         },
                         isRecordingAudio = isRecordingAudio,
@@ -1241,7 +1207,7 @@ fun ChatRoomScreen(
     }
 
     selectedMessageForActions?.let { msg ->
-        val liveMsg = decryptedMessages.firstOrNull { it.id == msg.id } ?: msg
+        val liveMsg = messages.firstOrNull { it.id == msg.id } ?: msg
         val isPinned = conversation?.pinnedMessageId == liveMsg.id
         MessageActionsDialog(
             message = liveMsg,
@@ -1281,7 +1247,7 @@ fun ChatRoomScreen(
     }
 
     reactionDetailsMessageId?.let { targetMsgId ->
-        val liveMsg = decryptedMessages.firstOrNull { it.id == targetMsgId }
+        val liveMsg = messages.firstOrNull { it.id == targetMsgId }
         if (liveMsg == null || liveMsg.reactions.isEmpty()) {
             reactionDetailsMessageId = null
         } else {
@@ -1576,7 +1542,7 @@ private fun ChatRoomMessageList(
                 modifier = Modifier.animateItem(
                     fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
                     fadeOutSpec = tween(120, easing = UniversMotion.SoftInOutEasing),
-                    placementSpec = UniversMotion.ListPlacementSpring
+                    placementSpec = null
                 )
             ) {
                 if (row.showDayHeader) {

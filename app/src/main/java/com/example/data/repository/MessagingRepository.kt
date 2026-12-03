@@ -360,43 +360,18 @@ class MessagingRepository(
         val uid = requireUserId()
         val path = "$CONVERSATIONS_COLLECTION/$conversationId/$MESSAGES_SUBCOLLECTION"
 
-        if (localDb != null) {
-            launch(Dispatchers.IO) {
-                db.collection(CONVERSATIONS_COLLECTION)
-                    .document(conversationId)
-                    .collection(MESSAGES_SUBCOLLECTION)
-                    .whereArrayContains("participantIds", userId)
-                    .snapshots()
-                    .map { snapshot ->
-                        val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        markMessagesDeliveredIfNeeded(conversationId, uid, remoteMessages)
-                        val entities = remoteMessages.map { it.toEntity(CachedMessageEntity.SYNC_SENT) }
-                        localDb.messageDao().insertAll(entities)
-                    }
-                    .logFirestoreErrors(OperationType.LIST, path, uid)
-                    .collect()
+        db.collection(CONVERSATIONS_COLLECTION)
+            .document(conversationId)
+            .collection(MESSAGES_SUBCOLLECTION)
+            .whereArrayContains("participantIds", userId)
+            .snapshots()
+            .map { snapshot ->
+                val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                markMessagesDeliveredIfNeeded(conversationId, uid, remoteMessages)
+                remoteMessages.sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
             }
-
-            localDb.messageDao().observePagedMessages(conversationId, limit)
-                .collect { cachedList ->
-                    val domainMessages = cachedList.map { it.toDomainModel() }
-                        .sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
-                    send(domainMessages)
-                }
-        } else {
-            db.collection(CONVERSATIONS_COLLECTION)
-                .document(conversationId)
-                .collection(MESSAGES_SUBCOLLECTION)
-                .whereArrayContains("participantIds", userId)
-                .snapshots()
-                .map { snapshot ->
-                    val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    markMessagesDeliveredIfNeeded(conversationId, uid, remoteMessages)
-                    remoteMessages.sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
-                }
-                .logFirestoreErrors(OperationType.LIST, path, uid)
-                .collect { send(it) }
-        }
+            .logFirestoreErrors(OperationType.LIST, path, uid)
+            .collect { send(it) }
     }
 
     private fun markMessagesDeliveredIfNeeded(
@@ -414,20 +389,24 @@ class MessagingRepository(
         }
         if (pending.isEmpty()) return
         deliveryAckScope.launch {
-            pending.forEach { msg ->
-                runCatching {
-                    db.collection(CONVERSATIONS_COLLECTION)
+            runCatching {
+                val batch = db.batch()
+                pending.take(20).forEach { msg ->
+                    val msgRef = db.collection(CONVERSATIONS_COLLECTION)
                         .document(conversationId)
                         .collection(MESSAGES_SUBCOLLECTION)
                         .document(msg.id)
-                        .update(
-                            mapOf(
-                                "deliveredTo.$currentUid" to FieldValue.serverTimestamp(),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
+                    batch.update(
+                        msgRef,
+                        mapOf(
+                            "deliveredTo.$currentUid" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
                         )
-                        .await()
-                }.onFailure {
+                    )
+                }
+                batch.commit().await()
+            }.onFailure {
+                pending.forEach { msg ->
                     acknowledgedDeliveryKeys.remove("$conversationId|${msg.id}|$currentUid")
                 }
             }
@@ -442,6 +421,7 @@ class MessagingRepository(
                 .document(conversationId)
                 .collection(MESSAGES_SUBCOLLECTION)
                 .whereArrayContains("participantIds", uid)
+                .limit(10)
                 .get()
                 .await()
             val messages = snap.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
