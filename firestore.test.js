@@ -862,7 +862,7 @@ test("Participants can set and clear own typingBy timestamp without spoofing oth
 
 // --- 9. Self-Healing Migration for Legacy Backend-Created User Docs ---
 
-test("Owner can migrate legacy Telegram-backend /users/{uid} and /user_profiles/{uid} into canonical schema; others fail and immutability locks after migration", async () => {
+test("Owner can migrate legacy OTP-backend /users/{uid} and /user_profiles/{uid} into canonical schema; others fail and immutability locks after migration", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const adminDb = context.firestore();
     await adminDb.collection("users").doc(ALICE_UID).set({
@@ -870,7 +870,7 @@ test("Owner can migrate legacy Telegram-backend /users/{uid} and /user_profiles/
       phoneNumber: "+919706150227",
       displayName: "Member 0227",
       photoUrl: "",
-      authProvider: "telegram_bot_otp",
+      authProvider: "phone_otp",
       createdAt: ts(),
       updatedAt: ts(),
     });

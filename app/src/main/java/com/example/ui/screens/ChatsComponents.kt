@@ -94,7 +94,7 @@ import com.example.ui.viewmodel.ChatFilter
  * Editorial, high-precision Folder Tabs Bar with animated capsule indicators and tab counts.
  */
 @Composable
-fun TelegramFolderTabsBar(
+fun UniversFolderTabsBar(
     selectedFilter: ChatFilter,
     unreadConvCount: Int,
     onSelectFilter: (ChatFilter) -> Unit,
@@ -194,11 +194,20 @@ fun TelegramFolderTabsBar(
     }
 }
 
+@Composable
+fun TelegramFolderTabsBar(
+    selectedFilter: ChatFilter,
+    unreadConvCount: Int,
+    onSelectFilter: (ChatFilter) -> Unit,
+    modifier: Modifier = Modifier,
+    tabCounts: Map<ChatFilter, Int> = emptyMap()
+) = UniversFolderTabsBar(selectedFilter, unreadConvCount, onSelectFilter, modifier, tabCounts)
+
 /**
  * Lively "Active Now" contacts strip allowing instant one-tap messaging.
  */
 @Composable
-fun TelegramStoriesRow(
+fun UniversStoriesRow(
     people: List<UserProfile>,
     onPersonClick: (UserProfile) -> Unit,
     modifier: Modifier = Modifier,
@@ -314,13 +323,21 @@ fun TelegramStoriesRow(
     }
 }
 
+@Composable
+fun TelegramStoriesRow(
+    people: List<UserProfile>,
+    onPersonClick: (UserProfile) -> Unit,
+    modifier: Modifier = Modifier,
+    onNewChatClick: (() -> Unit)? = null
+) = UniversStoriesRow(people, onPersonClick, modifier, onNewChatClick)
+
 /**
  * Modern Inset Conversation Card with distinct pinned state, read receipts,
  * typing wave indicator, media pills, and official bot badges.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TelegramConversationRow(
+fun UniversConversationRow(
     conversation: Conversation,
     currentUserId: String,
     otherProfile: UserProfile?,
@@ -685,6 +702,28 @@ fun TelegramConversationRow(
         }
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TelegramConversationRow(
+    conversation: Conversation,
+    currentUserId: String,
+    otherProfile: UserProfile?,
+    isSelected: Boolean,
+    showBottomDivider: Boolean = true,
+    typingText: String? = null,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) = UniversConversationRow(
+    conversation = conversation,
+    currentUserId = currentUserId,
+    otherProfile = otherProfile,
+    isSelected = isSelected,
+    showBottomDivider = showBottomDivider,
+    typingText = typingText,
+    onClick = onClick,
+    onLongClick = onLongClick
+)
 
 /**
  * Swipe to delete item with rounded inset geometry and tactile haptics.

@@ -343,7 +343,7 @@ object MessageNotificationCoordinator {
             val preview = formatNotificationPreview(conv)
             val otherPhoto = conv.participantPhotos[senderId]
             val localPrefs = context.applicationContext.getSharedPreferences(
-                "univers_telegram_prefs",
+                "univers_chat_prefs",
                 Context.MODE_PRIVATE
             )
             val showPreviews = localPrefs.getBoolean("show_message_previews", true)

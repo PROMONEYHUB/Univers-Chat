@@ -121,7 +121,7 @@ import com.example.notifications.MessageNotificationCoordinator
 import com.example.notifications.NotificationHelper
 import com.example.notifications.RealtimeMessagingService
 import com.example.ui.auth.AuthScreen
-import com.example.ui.auth.TelegramOtpClient
+import com.example.ui.auth.WhatsAppOtpClient
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
 import com.example.ui.components.ContactsPermissionPromptDialog
@@ -506,7 +506,7 @@ private fun AuthenticatedShell(
     val performSignOut: () -> Unit = {
         callViewModel.hangUp()
         MessageNotificationCoordinator.stopObserving()
-        TelegramOtpClient.clearSavedSessionJwt(context)
+        WhatsAppOtpClient.clearSavedSessionJwt(context)
         presenceCoordinator.onUserSignOut {
             signOut(
                 scope = coroutineScope,

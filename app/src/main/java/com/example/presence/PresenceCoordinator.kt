@@ -18,7 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * High-reliability Presence Coordinator for WhatsApp/Telegram-grade presence accuracy.
+ * High-reliability Presence Coordinator for WhatsApp-grade presence accuracy.
  *
  * Mandates:
  * 1. Online status is TRUE ONLY when the user's app is actively in foreground with verified connectivity.

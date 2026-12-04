@@ -52,7 +52,7 @@ import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalIsTelegramDark
 
 @Composable
-fun TelegramDrawerContent(
+fun UniversDrawerContent(
     currentUserProfile: UserProfile?,
     userEmailOrPhone: String?,
     onToggleNightMode: () -> Unit,
@@ -262,6 +262,35 @@ fun TelegramDrawerContent(
         }
     }
 }
+
+@Composable
+fun TelegramDrawerContent(
+    currentUserProfile: UserProfile?,
+    userEmailOrPhone: String?,
+    onToggleNightMode: () -> Unit,
+    onNewGroupClick: () -> Unit,
+    onContactsClick: () -> Unit,
+    onCallsClick: () -> Unit,
+    onSavedMessagesClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onSignOutClick: () -> Unit,
+    onNotificationsClick: (() -> Unit)? = null,
+    unreadNotificationsCount: Long = 0L,
+    modifier: Modifier = Modifier
+) = UniversDrawerContent(
+    currentUserProfile = currentUserProfile,
+    userEmailOrPhone = userEmailOrPhone,
+    onToggleNightMode = onToggleNightMode,
+    onNewGroupClick = onNewGroupClick,
+    onContactsClick = onContactsClick,
+    onCallsClick = onCallsClick,
+    onSavedMessagesClick = onSavedMessagesClick,
+    onSettingsClick = onSettingsClick,
+    onSignOutClick = onSignOutClick,
+    onNotificationsClick = onNotificationsClick,
+    unreadNotificationsCount = unreadNotificationsCount,
+    modifier = modifier
+)
 
 @Composable
 private fun DrawerRowItem(

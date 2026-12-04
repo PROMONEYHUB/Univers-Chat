@@ -111,7 +111,7 @@ fun rememberAuthConnectionState(): Pair<AuthConnectionState, () -> Unit> {
                     networkState = NetworkConnectivityState.CONNECTED,
                     otpServiceState = OtpServiceReachability.CHECKING
                 )
-                val isServiceUp = TelegramOtpClient.checkServiceReachability()
+                val isServiceUp = WhatsAppOtpClient.checkServiceReachability()
                 connectionState = connectionState.copy(
                     networkState = NetworkConnectivityState.CONNECTED,
                     otpServiceState = if (isServiceUp) OtpServiceReachability.REACHABLE else OtpServiceReachability.UNREACHABLE,
@@ -132,7 +132,7 @@ fun rememberAuthConnectionState(): Pair<AuthConnectionState, () -> Unit> {
                         networkState = if (isOnline) NetworkConnectivityState.CONNECTED else NetworkConnectivityState.DISCONNECTED
                     )
                     if (isOnline) {
-                        val isServiceUp = TelegramOtpClient.checkServiceReachability()
+                        val isServiceUp = WhatsAppOtpClient.checkServiceReachability()
                         connectionState = connectionState.copy(
                             otpServiceState = if (isServiceUp) OtpServiceReachability.REACHABLE else OtpServiceReachability.UNREACHABLE,
                             lastCheckedTimestamp = System.currentTimeMillis()

@@ -114,7 +114,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.components.TelegramLogoMark
+import com.example.ui.components.UniversLogoMark
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.rememberIosHaptics
@@ -164,22 +164,15 @@ fun AuthScreen(
     var phoneInput by rememberSaveable { mutableStateOf("") }
     var otpCode by rememberSaveable { mutableStateOf("") }
     var submittedPhoneE164 by rememberSaveable { mutableStateOf("") }
-    var telegramSessionId by rememberSaveable { mutableStateOf<String?>(null) }
-    var telegramBotDeepLink by rememberSaveable { mutableStateOf("") }
-    var telegramDeliveryModeName by rememberSaveable { mutableStateOf(TelegramOtpDeliveryMode.OPEN_BOT.name) }
-    val telegramDeliveryMode = remember(telegramDeliveryModeName) {
-        TelegramOtpDeliveryMode.entries.firstOrNull { it.name == telegramDeliveryModeName }
-            ?: TelegramOtpDeliveryMode.OPEN_BOT
-    }
     var resendSecondsRemaining by rememberSaveable { mutableIntStateOf(0) }
     var isPhoneLoading by remember { mutableStateOf(false) }
     var isServerWakingUp by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val (connectionState, retryConnectionCheck) = rememberAuthConnectionState()
 
-    // Pre-warm the Render OTP server as soon as the welcome/auth experience opens
+    // Pre-warm the Render WhatsApp OTP server as soon as the welcome/auth experience opens
     LaunchedEffect(Unit) {
-        TelegramOtpClient.warmUpBackend()
+        WhatsAppOtpClient.warmUpBackend()
     }
 
     LaunchedEffect(isPhoneLoading) {
@@ -230,29 +223,21 @@ fun AuthScreen(
         submittedPhoneE164 = formattedE164
 
         coroutineScope.launch {
-            val result = TelegramOtpClient.requestOtp(
+            val result = WhatsAppOtpClient.requestOtp(
                 phoneNumberE164 = formattedE164,
                 displayName = displayName
             )
             isPhoneLoading = false
-            result.onSuccess { response ->
+            result.onSuccess {
                 haptics.success()
-                telegramSessionId = response.sessionId
-                telegramBotDeepLink = response.botDeepLink
-                telegramDeliveryModeName = response.deliveryMode.name
                 resendSecondsRemaining = 45
                 if (!isResend) {
                     otpCode = ""
                     stageName = AuthFlowStage.VERIFY_OTP.name
                 }
-                if (response.deliveryMode == TelegramOtpDeliveryMode.OPEN_BOT &&
-                    response.botDeepLink.isNotBlank()
-                ) {
-                    TelegramOtpClient.openTelegramBot(context, response.botDeepLink)
-                }
             }.onFailure { err ->
                 errorMessage = err.localizedMessage
-                    ?: "Unable to request OTP from our Telegram bot. Please try again."
+                    ?: "Unable to send verification code to WhatsApp. Please try again."
             }
         }
     }
@@ -260,12 +245,7 @@ fun AuthScreen(
     fun submitOtp(code: String = otpCode) {
         val cleaned = code.filter { it.isDigit() }.take(6)
         if (cleaned.length != 6) {
-            errorMessage = "Enter the full 6-digit OTP sent by our Telegram bot."
-            return
-        }
-        val sessionId = telegramSessionId
-        if (sessionId.isNullOrBlank()) {
-            errorMessage = "Verification session expired. Please request a new Telegram OTP."
+            errorMessage = "Enter the full 6-digit OTP sent to your WhatsApp."
             return
         }
         haptics.lightTap()
@@ -273,9 +253,8 @@ fun AuthScreen(
         isPhoneLoading = true
 
         coroutineScope.launch {
-            val result = TelegramOtpClient.verifyOtpAndSignIn(
+            val result = WhatsAppOtpClient.verifyOtpAndSignIn(
                 context = context,
-                sessionId = sessionId,
                 phoneNumberE164 = submittedPhoneE164,
                 otpCode = cleaned,
                 fallbackDisplayName = displayName
@@ -286,7 +265,7 @@ fun AuthScreen(
                 onAuthSuccess()
             }.onFailure { err ->
                 errorMessage = err.localizedMessage
-                    ?: "Invalid or expired OTP. Please check your Telegram bot message and try again."
+                    ?: "Invalid or expired OTP. Please check your WhatsApp message and try again."
             }
         }
     }
@@ -407,8 +386,6 @@ fun AuthScreen(
                         canvasColor = canvasSurfaceColor,
                         accentPrimary = accentPrimary,
                         submittedPhoneE164 = submittedPhoneE164,
-                        telegramDeliveryMode = telegramDeliveryMode,
-                        telegramBotDeepLink = telegramBotDeepLink,
                         otpCode = otpCode,
                         resendSecondsRemaining = resendSecondsRemaining,
                         canVerifyOtp = canVerifyOtp,
@@ -432,11 +409,11 @@ fun AuthScreen(
                             otpCode = ""
                             stageName = AuthFlowStage.ENTER_PHONE.name
                         },
-                        onOpenTelegramBot = {
+                        onOpenWhatsApp = {
                             haptics.lightTap()
-                            val opened = TelegramOtpClient.openTelegramBot(context, telegramBotDeepLink)
+                            val opened = WhatsAppOtpClient.openWhatsApp(context, submittedPhoneE164)
                             if (!opened) {
-                                errorMessage = "Could not open Telegram. Make sure Telegram is installed and try again."
+                                errorMessage = "Could not open WhatsApp. Make sure WhatsApp is installed."
                             }
                         },
                         onResendOtp = { requestOtp(isResend = true) },
@@ -764,7 +741,7 @@ private fun UniversFlowSignUpStage(
                             text = if (isServerWakingUp) {
                                 stringResource(R.string.waking_up_otp_server)
                             } else {
-                                stringResource(R.string.sending_telegram_otp)
+                                stringResource(R.string.sending_whatsapp_otp)
                             },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
@@ -826,8 +803,6 @@ private fun UniversFlowVerifyOtpStage(
     canvasColor: Color,
     accentPrimary: Color,
     submittedPhoneE164: String,
-    telegramDeliveryMode: TelegramOtpDeliveryMode,
-    telegramBotDeepLink: String,
     otpCode: String,
     resendSecondsRemaining: Int,
     canVerifyOtp: Boolean,
@@ -836,7 +811,7 @@ private fun UniversFlowVerifyOtpStage(
     errorMessage: String?,
     onOtpCodeChange: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenTelegramBot: () -> Unit,
+    onOpenWhatsApp: () -> Unit,
     onResendOtp: () -> Unit,
     onVerifyOtp: () -> Unit,
     onDemoLogin: () -> Unit,
@@ -886,7 +861,7 @@ private fun UniversFlowVerifyOtpStage(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Enter the 6-digit code sent via Telegram for $submittedPhoneE164",
+                    text = "Enter the 6-digit code sent via WhatsApp to $submittedPhoneE164",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -902,7 +877,7 @@ private fun UniversFlowVerifyOtpStage(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Telegram Bot Delivery Helper Banner
+            // WhatsApp Delivery Helper Banner
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.55f),
@@ -913,41 +888,35 @@ private fun UniversFlowVerifyOtpStage(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (telegramDeliveryMode == TelegramOtpDeliveryMode.SENT_DIRECTLY) {
-                            stringResource(R.string.telegram_otp_direct_hint)
-                        } else {
-                            stringResource(R.string.telegram_otp_open_bot_hint)
-                        },
+                        text = stringResource(R.string.whatsapp_otp_direct_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    if (telegramBotDeepLink.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = onOpenTelegramBot,
-                            enabled = !isPhoneLoading,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("open_telegram_bot_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.open_telegram_bot),
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                    OutlinedButton(
+                        onClick = onOpenWhatsApp,
+                        enabled = !isPhoneLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("open_whatsapp_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.open_whatsapp),
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -1398,7 +1367,7 @@ private fun UniversFlowTopographicWaveHeader(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.testTag("auth_app_logo")
                 ) {
-                    TelegramLogoMark(size = 26.dp)
+                    UniversLogoMark(size = 26.dp)
                     Text(
                         text = "Univers Chat",
                         style = MaterialTheme.typography.titleSmall,

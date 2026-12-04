@@ -1455,7 +1455,7 @@ class MessagingRepository(
                 "userId" to SYSTEM_AUTH_BOT_ID,
                 "displayName" to "Univers Verification Bot",
                 "handle" to "univers_auth_bot",
-                "bio" to "Official Telegram & App login verification bot",
+                "bio" to "Official WhatsApp & App login verification bot",
                 "isOnline" to true,
                 "isDiscoverable" to true,
                 "photoUrl" to "https://api.dicebear.com/7.x/bottts/svg?seed=UniversAuthBot",
@@ -1493,7 +1493,7 @@ class MessagingRepository(
                 sendTextMessage(
                     conversation = conversation,
                     senderProfile = botProfile,
-                    text = "👋 Welcome to Univers Verification Bot! Security login codes and Telegram bot OTP verification notices for your active sessions will appear here automatically, exactly like Telegram."
+                    text = "👋 Welcome to Univers Verification Bot! Security login codes and WhatsApp OTP verification notices for your active sessions will appear here automatically."
                 ).getOrThrow()
             }
         }

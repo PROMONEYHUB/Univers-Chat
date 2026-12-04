@@ -32,7 +32,7 @@ import com.example.ui.theme.TelegramDarkChatCanvas
 import com.example.ui.theme.TelegramLightBackground
 
 @Stable
-class TelegramPreferencesState(context: Context) {
+class UniversPreferencesState(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     // Default to Dark (true); users can switch Dark / Light anytime in Settings
@@ -87,7 +87,7 @@ class TelegramPreferencesState(context: Context) {
     }
 
     private companion object {
-        const val PREFS_NAME = "univers_telegram_prefs"
+        const val PREFS_NAME = "univers_chat_prefs"
         const val KEY_NIGHT_MODE = "night_mode_override"
         const val KEY_IN_APP_BANNERS = "in_app_banners_enabled"
         const val KEY_MESSAGE_PREVIEWS = "show_message_previews"
@@ -95,11 +95,13 @@ class TelegramPreferencesState(context: Context) {
     }
 }
 
+typealias TelegramPreferencesState = UniversPreferencesState
+
 /**
  * Distraction-free matte chat canvas — flat solid neutral surface with zero procedural doodles or glowing orbs.
  */
 @Composable
-fun TelegramChatWallpaper(
+fun UniversChatWallpaper(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
@@ -111,7 +113,12 @@ fun TelegramChatWallpaper(
 }
 
 @Composable
-fun TelegramLogoMark(
+fun TelegramChatWallpaper(
+    modifier: Modifier = Modifier
+) = UniversChatWallpaper(modifier)
+
+@Composable
+fun UniversLogoMark(
     size: Dp = 56.dp,
     modifier: Modifier = Modifier
 ) {
@@ -124,6 +131,12 @@ fun TelegramLogoMark(
             .clip(CircleShape)
     )
 }
+
+@Composable
+fun TelegramLogoMark(
+    size: Dp = 56.dp,
+    modifier: Modifier = Modifier
+) = UniversLogoMark(size, modifier)
 
 @Composable
 fun SavedMessagesAvatar(
@@ -147,7 +160,7 @@ fun SavedMessagesAvatar(
 }
 
 @Composable
-fun TelegramCheckTicks(
+fun UniversCheckTicks(
     isDeliveredOrRead: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.primary,
     size: Dp = 15.dp,
@@ -160,3 +173,11 @@ fun TelegramCheckTicks(
         modifier = modifier.size(size)
     )
 }
+
+@Composable
+fun TelegramCheckTicks(
+    isDeliveredOrRead: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    size: Dp = 15.dp,
+    modifier: Modifier = Modifier
+) = UniversCheckTicks(isDeliveredOrRead, tint, size, modifier)

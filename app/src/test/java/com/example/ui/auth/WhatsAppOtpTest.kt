@@ -1,0 +1,39 @@
+package com.example.ui.auth
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WhatsAppOtpTest {
+
+    @Test
+    fun backendConfigGuard_rejectsPlaceholdersAndNonHttps() {
+        assertFalse(WhatsAppOtpClient.isBackendConfigured("https://your-backend.example.com"))
+        assertFalse(WhatsAppOtpClient.isBackendConfigured("http://insecure.universchat.app"))
+        assertFalse(WhatsAppOtpClient.isBackendConfigured(""))
+        assertTrue(WhatsAppOtpClient.isBackendConfigured("https://universchat-otp.onrender.com"))
+    }
+
+    @Test
+    fun defaultBackendUrlAndKey_areConfiguredToRenderService() {
+        assertEquals("https://universchat-otp.onrender.com", WhatsAppOtpClient.DEFAULT_BACKEND_URL)
+        assertEquals("k8Qw2mZx9Lp4Tn7Rv3Ya", WhatsAppOtpClient.DEFAULT_API_KEY)
+        assertTrue(WhatsAppOtpClient.isBackendConfigured(WhatsAppOtpClient.DEFAULT_BACKEND_URL))
+    }
+
+    @Test
+    fun deriveDeterministicEmailAndPassword_areDeterministicAndCompliant() {
+        val phone = "+919876543210"
+        val email1 = WhatsAppOtpClient.deriveDeterministicEmail(phone)
+        val email2 = WhatsAppOtpClient.deriveDeterministicEmail(phone)
+        assertEquals("wa_919876543210@universchat.app", email1)
+        assertEquals(email1, email2)
+
+        val pass1 = WhatsAppOtpClient.deriveDeterministicPassword(phone)
+        val pass2 = WhatsAppOtpClient.deriveDeterministicPassword(phone)
+        assertEquals(pass1, pass2)
+        assertTrue(pass1.startsWith("Wa#3210_"))
+        assertTrue(pass1.endsWith("!Aa"))
+    }
+}
