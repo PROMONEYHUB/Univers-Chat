@@ -77,24 +77,28 @@ class MessagingRepository(
 
     suspend fun syncCurrentUserProfile(
         firebaseUser: FirebaseUser,
-        e2eePublicKey: String? = null
+        e2eePublicKey: String? = null,
+        pendingName: String? = null,
+        pendingPhone: String? = null
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         require(uid == firebaseUser.uid) { "Authenticated UID mismatch" }
 
-        val pendingName = AuthProfilePrefill.pendingDisplayName?.takeIf { it.isNotBlank() }
+        val resolvedPendingName = pendingName?.takeIf { it.isNotBlank() }
+            ?: AuthProfilePrefill.pendingDisplayName?.takeIf { it.isNotBlank() }
         val pendingPhoto = AuthProfilePrefill.pendingPhotoUrl?.takeIf { it.isNotBlank() }
-        val pendingPhone = AuthProfilePrefill.pendingPhoneNumber?.takeIf { it.isNotBlank() }
+        val resolvedPendingPhone = pendingPhone?.takeIf { it.isNotBlank() }
+            ?: AuthProfilePrefill.pendingPhoneNumber?.takeIf { it.isNotBlank() }
         AuthProfilePrefill.pendingDisplayName = null
         AuthProfilePrefill.pendingPhotoUrl = null
         AuthProfilePrefill.pendingPhoneNumber = null
 
         val email = firebaseUser.email?.takeIf { it.isNotBlank() }
-            ?: pendingPhone
+            ?: resolvedPendingPhone
             ?: firebaseUser.phoneNumber?.takeIf { it.isNotBlank() }
             ?: "${uid}@universchat.local"
         val computedPhoneHash = DeviceContactsManager.normalizePhoneToHash(
-            pendingPhone ?: firebaseUser.phoneNumber ?: email.takeIf { it.startsWith("+") }
+            resolvedPendingPhone ?: firebaseUser.phoneNumber ?: email.takeIf { it.startsWith("+") }
         )
         val cleanE2eeKey = e2eePublicKey?.trim()?.take(256)?.takeIf { it.isNotBlank() }
 
@@ -184,9 +188,9 @@ class MessagingRepository(
             if (!hasCanonicalProfileSchema) {
                 val existingName = profileSnap.getString("displayName")?.trim()?.takeIf { it.isNotBlank() }
                 val rawName = existingName
-                    ?: pendingName
+                    ?: resolvedPendingName
                     ?: firebaseUser.displayName?.trim()?.takeIf { it.isNotBlank() }
-                    ?: (pendingPhone ?: firebaseUser.phoneNumber)?.takeIf { it.isNotBlank() }?.let { "Member ${it.takeLast(4)}" }
+                    ?: (resolvedPendingPhone ?: firebaseUser.phoneNumber)?.takeIf { it.isNotBlank() }?.let { "Member ${it.takeLast(4)}" }
                     ?: email.substringBefore("@").ifBlank { "Univers Member" }
                 val displayName = rawName.take(60)
                 val existingHandle = profileSnap.getString("handle")?.trim()?.lowercase()
@@ -498,6 +502,14 @@ class MessagingRepository(
         val uid = requireUserId()
         val docRef = db.collection(USER_PROFILES_COLLECTION).document(uid)
         try {
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                val currentUser = auth.currentUser
+                if (currentUser != null && currentUser.uid == uid) {
+                    syncCurrentUserProfile(currentUser).getOrNull()
+                }
+                return@runCatching
+            }
             docRef.update(
                 mapOf(
                     "isOnline" to isOnline,

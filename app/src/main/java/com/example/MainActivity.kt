@@ -119,6 +119,7 @@ import com.example.data.repository.MessagingRepository
 import com.example.notifications.InAppMessageBanner
 import com.example.notifications.MessageNotificationCoordinator
 import com.example.notifications.NotificationHelper
+import com.example.notifications.OEMBatteryOptimizationDialog
 import com.example.notifications.RealtimeMessagingService
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.WhatsAppOtpClient
@@ -196,16 +197,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationDeepLink(intent: Intent?) {
-        val convId = intent?.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
+        if (intent == null) return
+        val extras = intent.extras
+
+        // Support direct extras as well as generic {screen, id} FCM data payload
+        val screen = intent.getStringExtra("screen") ?: extras?.getString("screen")
+        val dataId = intent.getStringExtra("id") ?: extras?.getString("id")
+
+        val convId = intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
+            ?: extras?.getString("conversationId")
+            ?: extras?.getString("convId")
+            ?: if (screen == "chat" || screen == "conversation" || screen == "messages") dataId else null
+
         if (!convId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitDeepLinkConversation(convId)
         }
-        val joinedUserId = intent?.getStringExtra(NotificationHelper.EXTRA_JOINED_USER_ID)
+
+        val joinedUserId = intent.getStringExtra(NotificationHelper.EXTRA_JOINED_USER_ID)
+            ?: extras?.getString("userId")
+            ?: if (screen == "profile" || screen == "user") dataId else null
+
         if (!joinedUserId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitDeepLinkUser(joinedUserId)
         }
-        val callId = intent?.getStringExtra(NotificationHelper.EXTRA_CALL_ID)
-        val action = intent?.action
+
+        val callId = intent.getStringExtra(NotificationHelper.EXTRA_CALL_ID)
+            ?: extras?.getString("callId")
+            ?: if (screen == "call") dataId else null
+
+        val action = intent.action
         if (action == NotificationHelper.ACTION_ACCEPT_CALL && !callId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitPendingCallAccept(callId)
         }
@@ -1446,6 +1466,9 @@ private fun AuthenticatedShell(
                 }
             )
         }
+
+        // Prompt OEM devices (Xiaomi, Oppo, Vivo, Huawei, Samsung) to disable aggressive battery optimization
+        OEMBatteryOptimizationDialog()
     }
 }
 

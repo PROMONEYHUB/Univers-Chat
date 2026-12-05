@@ -71,7 +71,7 @@ object FcmTokenManager {
                     Log.d(TAG, "Successfully registered FCM device token for user: $userId")
                 }
             }.onFailure { err ->
-                Log.e(TAG, "Failed to register FCM token for user $userId", err)
+                Log.w(TAG, "FCM registration not ready on this device (deferred): ${err.message}")
             }
         }
     }

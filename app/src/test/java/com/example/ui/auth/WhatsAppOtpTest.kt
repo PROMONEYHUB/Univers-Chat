@@ -36,4 +36,20 @@ class WhatsAppOtpTest {
         assertTrue(pass1.startsWith("Wa#3210_"))
         assertTrue(pass1.endsWith("!Aa"))
     }
+
+    @Test
+    fun checkAccountExists_detectsExistingUserAndHandlesMissingUser() = kotlinx.coroutines.runBlocking {
+        val exists = WhatsAppOtpClient.checkAccountExists(
+            "wa_919760150227@universchat.app",
+            WhatsAppOtpClient.deriveDeterministicPassword("+919760150227")
+        )
+        assertTrue(exists)
+
+        val notExists = WhatsAppOtpClient.checkAccountExists(
+            "wa_919876543219@universchat.app",
+            WhatsAppOtpClient.deriveDeterministicPassword("+919876543219")
+        )
+        assertFalse(notExists)
+    }
 }
+

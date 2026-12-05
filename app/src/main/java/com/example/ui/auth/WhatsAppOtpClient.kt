@@ -8,6 +8,8 @@ import com.example.R
 import com.example.data.repository.MessagingRepository
 import com.example.notifications.FcmTokenManager
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.app
 import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
 import com.google.firebase.firestore.FirebaseFirestore
@@ -223,21 +225,25 @@ object WhatsAppOtpClient {
             val email = deriveDeterministicEmail(phoneNumberE164)
             val password = deriveDeterministicPassword(phoneNumberE164)
             val auth = Firebase.auth
-            val authResult = try {
-                val methods = runCatching { auth.fetchSignInMethodsForEmail(email).await().signInMethods }.getOrNull()
-                if (methods.isNullOrEmpty()) {
-                    auth.createUserWithEmailAndPassword(email, password).await()
+
+            val currentFirebaseUser = auth.currentUser
+            if (currentFirebaseUser != null && currentFirebaseUser.email.equals(email, ignoreCase = true)) {
+                currentFirebaseUser
+            } else {
+                // Check if account already exists via fast REST pre-check to avoid triggering
+                // RecaptchaAction(action=signUpPassword) "email already in use" errors on returning users
+                val exists = checkAccountExists(email, password)
+                val authResult = if (exists) {
+                    auth.signInWithEmailAndPassword(email, password).await()
                 } else {
-                    auth.signInWithEmailAndPassword(email, password).await()
+                    try {
+                        auth.createUserWithEmailAndPassword(email, password).await()
+                    } catch (_: Exception) {
+                        auth.signInWithEmailAndPassword(email, password).await()
+                    }
                 }
-            } catch (e: Exception) {
-                try {
-                    auth.signInWithEmailAndPassword(email, password).await()
-                } catch (_: Exception) {
-                    auth.createUserWithEmailAndPassword(email, password).await()
-                }
+                authResult.user
             }
-            authResult.user
         }
 
         if (firebaseUser != null) {
@@ -290,6 +296,34 @@ object WhatsAppOtpClient {
         val digest = MessageDigest.getInstance("SHA-256").digest(salt.toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }
         return "Wa#${digits.takeLast(4)}_${hex.take(16)}!Aa"
+    }
+
+    /**
+     * Checks if a Firebase Auth email+password credential already exists.
+     * Uses Identity Platform REST API with returnSecureToken: false so that it never executes
+     * client-side Recaptcha verification or logs error traces when querying account status.
+     */
+    internal suspend fun checkAccountExists(email: String, pass: String): Boolean = withContext(Dispatchers.IO) {
+        val apiKey = runCatching {
+            Firebase.app.options.apiKey
+        }.getOrNull()?.ifBlank { null }
+            ?: runCatching { FirebaseApp.getInstance().options.apiKey }.getOrNull()?.ifBlank { null }
+            ?: "AIzaSyD__jg8KYC0XuLmgAb_s__sM1nPVZ4G3GI"
+
+        val endpoint = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$apiKey"
+        val payload = """{"email":"$email","password":"$pass","returnSecureToken":false}"""
+        try {
+            val request = Request.Builder()
+                .url(endpoint)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json")
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                response.isSuccessful
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun openWhatsApp(context: Context, phoneNumber: String? = null): Boolean {

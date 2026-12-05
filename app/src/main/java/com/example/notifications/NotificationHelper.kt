@@ -154,7 +154,22 @@ object NotificationHelper {
             setSound(soundUri, audioAttributes)
         }
 
+        val aliasChannel = NotificationChannel(
+            "messages",
+            "Messages",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "High-priority direct and group message alerts"
+            enableVibration(true)
+            enableLights(true)
+            lightColor = Color.rgb(0, 122, 255)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setShowBadge(true)
+            setSound(soundUri, audioAttributes)
+        }
+
         manager.createNotificationChannel(messageChannel)
+        manager.createNotificationChannel(aliasChannel)
         manager.createNotificationChannel(syncChannel)
         manager.createNotificationChannel(callsChannel)
         manager.createNotificationChannel(callsLegacyChannel)
